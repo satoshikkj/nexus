@@ -1,3 +1,4 @@
+import {cents,periodBounds,orderDate,money} from "./src/domain.mjs";
 import {
     onAuthStateChanged,
     signOut
@@ -7,7 +8,7 @@ import {
     collection,
     getDocs,
     getDoc,
-    doc
+    doc, addDoc, updateDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 import {
@@ -97,6 +98,9 @@ const cancelProgress =
 let currentEmpresaId = null;
 
 let orders = [];
+let ordersReady=false;
+let expensesReady=false;
+let expenses=[];
 
 
 // =========================================
@@ -282,7 +286,7 @@ async function loadUserData(user) {
                 "Minha empresa";
         }
 
-        await loadOrders();
+        await Promise.all([loadOrders(),loadExpenses()]);
 
     }
     catch (error) {
@@ -372,6 +376,7 @@ async function loadOrders() {
         );
 
 
+        ordersReady=true;
         renderFinance();
 
     }
@@ -382,9 +387,11 @@ async function loadOrders() {
             error
         );
 
+        ordersReady=false;
         orders = [];
-
         renderFinance();
+        totalRevenue.textContent="Indisponível";
+        financeEmpty.textContent="Não foi possível carregar os pedidos. Tente novamente.";
 
     }
 }
@@ -427,83 +434,9 @@ function getTimestampMillis(timestamp) {
 // =========================================
 
 function isWithinSelectedPeriod(order) {
-
-    const period =
-        financePeriod.value;
-
-    if (period === "all") {
-        return true;
-    }
-
-    const timestamp =
-        getTimestampMillis(
-            order.criadoEm
-        );
-
-    if (!timestamp) {
-        return false;
-    }
-
-    const now =
-        new Date();
-
-    const date =
-        new Date(timestamp);
-
-    now.setHours(
-        23,
-        59,
-        59,
-        999
-    );
-
-    date.setHours(
-        0,
-        0,
-        0,
-        0
-    );
-
-    if (period === "today") {
-
-        const today =
-            new Date();
-
-        today.setHours(
-            0,
-            0,
-            0,
-            0
-        );
-
-        return date >= today;
-    }
-
-
-    const days =
-        Number(period);
-
-    if (!Number.isFinite(days)) {
-        return true;
-    }
-
-    const start =
-        new Date();
-
-    start.setHours(
-        0,
-        0,
-        0,
-        0
-    );
-
-    start.setDate(
-        start.getDate() - (days - 1)
-    );
-
-    return date >= start;
+    const d=orderDate(order);const [start,end]=periodBounds(financePeriod.value);
+    return d && d>=start && d<=end;
 }
-
 
 // =========================================
 // FILTER
@@ -569,14 +502,12 @@ function renderFinance() {
         getFilteredOrders();
 
 
-    updateSummary(
-        filteredOrders
-    );
+    updateSummary(orders.filter(isWithinSelectedPeriod));
+    if(!ordersReady)totalRevenue.textContent="Indisponível";
 
 
-    renderTable(
-        filteredOrders
-    );
+    renderTable(filteredOrders);
+    renderExpenses();
 }
 
 
@@ -853,9 +784,7 @@ function renderTable(list) {
                 <td>
                     <span class="finance-date">
                         ${escapeHTML(
-                            formatDate(
-                                order.criadoEm
-                            )
+                            formatDate(orderDate(order))
                         )}
                     </span>
                 </td>
@@ -1210,3 +1139,57 @@ onAuthStateChanged(
 
     }
 );
+
+const expenseForm=document.getElementById("expenseForm");
+const expenseMessage=document.getElementById("expenseMessage");
+const expenseDate=document.getElementById("expenseDate");
+const localDate=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
+expenseDate.value=localDate();
+expenseDate.max=localDate();
+const expensesRef=()=>collection(db,"empresas",currentEmpresaId,"despesas");
+async function loadExpenses(){
+  try{const snap=await getDocs(expensesRef());expenses=snap.docs.map(d=>({...d.data(),id:d.id}));expensesReady=true;expenseMessage.textContent="";renderExpenses();}
+  catch(e){expensesReady=false;expenseMessage.textContent="Despesas indisponíveis. Verifique as regras do Firestore.";renderExpenses();}
+}
+function expensesInPeriod(){
+  const [start,end]=periodBounds(financePeriod.value);
+  return expenses.filter(e=>{const d=new Date(e.data+"T12:00:00");return e.cancelada!==true&&d>=start&&d<=end;}).sort((a,b)=>b.data.localeCompare(a.data));
+}
+function renderExpenses(){
+  const rows=document.getElementById("expenseRows");rows.replaceChildren();
+  const expenseTotal=document.getElementById("expenseTotal");
+  const result=document.getElementById("estimatedResult");
+  if(!expensesReady){expenseTotal.textContent=result.textContent="—";return;}
+  const list=expensesInPeriod(); const sum=list.reduce((v,e)=>v+cents(e.valor),0)/100;
+  expenseTotal.textContent=money(sum);
+  // Search filters the table, not the period's financial result.
+  const revenue=orders.filter(o=>o.status==="concluido"&&isWithinSelectedPeriod(o)).reduce((v,o)=>v+cents(getOrderTotal(o)),0)/100;
+  result.textContent=ordersReady?money(revenue-sum):"—";
+  if(!list.length){const tr=document.createElement("tr");const td=document.createElement("td");td.colSpan=5;td.textContent="Nenhuma despesa registrada no período.";tr.append(td);rows.append(tr);}
+  for(const e of list){
+    const tr=document.createElement("tr");
+    for(const value of [e.data,e.descricao,e.categoria,money(e.valor)]){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+    const td=document.createElement("td");const button=document.createElement("button");button.textContent="Anular";
+    button.addEventListener("click",async()=>{if(!confirm("Anular a despesa? O registro será preservado."))return;button.disabled=true;try{await updateDoc(doc(expensesRef(),e.id),{cancelada:true,atualizadoEm:serverTimestamp()});await loadExpenses();}catch(err){expenseMessage.textContent="Falha ao anular a despesa.";button.disabled=false;}});
+    td.append(button);tr.append(td);rows.append(tr);
+  }
+}
+expenseForm.addEventListener("submit",async e=>{
+  e.preventDefault();if(!currentEmpresaId||!expensesReady)return;
+  const btn=document.getElementById("expenseSave");if(btn.disabled)return;
+  btn.disabled=true;try{
+    const descricao=document.getElementById("expenseDescription").value.trim();
+    const categoria=document.getElementById("expenseCategory").value.trim();
+    const valor=cents(document.getElementById("expenseAmount").value)/100;
+    if(!descricao||!categoria||valor<=0||expenseDate.value>localDate()||!expenseDate.value)throw new Error("Dados inválidos.");
+    await addDoc(expensesRef(),{descricao,categoria,valor,data:expenseDate.value,cancelada:false,criadoEm:serverTimestamp()});
+    expenseForm.reset();expenseDate.value=localDate();await loadExpenses();
+  }catch(err){expenseMessage.textContent=err.message||"Não foi possível registrar a despesa.";}finally{btn.disabled=false;}
+});
+document.getElementById("exportFinance").addEventListener("click",()=>{
+  if(!ordersReady||!expensesReady){expenseMessage.textContent="Não é possível exportar enquanto os dados estão indisponíveis.";return;}
+  const cell=value=>{let s=String(value??"");if(["=","+","@","-",String.fromCharCode(9),String.fromCharCode(13)].includes(s.trimStart()[0]) || s.startsWith(String.fromCharCode(9)))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const data=[["Tipo","Data","Descrição","Valor BRL"],...orders.filter(o=>o.status==="concluido"&&isWithinSelectedPeriod(o)).map(o=>["Faturamento",orderDate(o)?.toLocaleDateString("pt-BR"),o.clienteNome,getOrderTotal(o)]),...expensesInPeriod().map(e=>["Despesa",e.data,e.descricao,e.valor])];
+  const url=URL.createObjectURL(new Blob(["﻿"+data.map(row=>row.map(cell).join(";")).join("\n")],{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");a.href=url;a.download="nexus-financeiro.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});

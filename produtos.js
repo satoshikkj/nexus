@@ -10,8 +10,7 @@ import {
     getDoc,
     doc,
     updateDoc,
-    deleteDoc,
-    serverTimestamp
+    serverTimestamp,runTransaction
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 import {
@@ -177,9 +176,12 @@ function escapeHTML(value) {
 // MODAL
 // ===============================
 
+let originalStock=null;
 function openModal(product = null) {
+    originalStock=product ? Number(product.estoque) : null;
 
     productForm.reset();
+    for(const [id,v] of [["productCost",product?.custo??""],["productMin",product?.estoqueMinimo??0],["productSku",product?.sku??""],["productBarcode",product?.codigoBarras??""]])document.getElementById(id).value=v;
 
     formMessage.textContent = "";
     formMessage.className = "form-message";
@@ -497,7 +499,7 @@ function renderProducts() {
                     </td>
 
                     <td class="stock">
-                        ${Number(product.estoque || 0)}
+                        ${Number(product.estoque || 0)}${Number(product.estoque||0)<=Number(product.estoqueMinimo||0)?' <small class="stock-alert">Estoque baixo</small>':""}
                     </td>
 
                     <td>
@@ -529,7 +531,7 @@ function renderProducts() {
                                 class="action-button delete"
                                 data-action="delete"
                                 data-id="${product.id}"
-                                title="Excluir"
+                                title="Arquivar"
                             >
                                 ×
                             </button>
@@ -588,7 +590,7 @@ productForm.addEventListener(
         }
 
 
-        if (price < 0 || Number.isNaN(price)) {
+        if (price < 0 || !Number.isFinite(price)) {
 
             showFormMessage(
                 "Informe um preço válido.",
@@ -601,7 +603,7 @@ productForm.addEventListener(
 
         if (
             stock < 0 ||
-            Number.isNaN(stock)
+            !Number.isSafeInteger(stock)
         ) {
 
             showFormMessage(
@@ -619,7 +621,16 @@ productForm.addEventListener(
             "Salvando...";
 
 
+        const costValue=document.getElementById("productCost").value;
+        const min=Number(document.getElementById("productMin").value);
+        const cost=costValue===""?null:Number(costValue);
+        if ((cost!==null&&(!Number.isFinite(cost)||cost<0))||!Number.isSafeInteger(min)||min<0){
+            saveProductButton.disabled=false;saveProductButton.textContent="Salvar produto";showFormMessage("Custo ou estoque mínimo inválido.","error");return;
+        }
         const data = {
+            custo:cost, estoqueMinimo:min,
+            sku:document.getElementById("productSku").value.trim(),
+            codigoBarras:document.getElementById("productBarcode").value.trim(),
 
             nome: name,
 
@@ -649,10 +660,15 @@ productForm.addEventListener(
                         productId.value
                     );
 
-                await updateDoc(
-                    productRef,
-                    data
-                );
+                await runTransaction(db,async tx=>{
+                    const snapshot=await tx.get(productRef);
+                    if(!snapshot.exists())throw new Error("Produto não encontrado.");
+                    const current=Number(snapshot.data().estoque);
+                    const fields={...data,atualizadoEm:serverTimestamp()};
+                    if(stock===originalStock) delete fields.estoque;
+                    else if(current!==originalStock) throw new Error("O estoque mudou desde a abertura do formulário. Reabra o produto para ajustar.");
+                    tx.update(productRef,fields);
+                });
 
                 showFormMessage(
                     "Produto atualizado com sucesso!",
@@ -705,7 +721,7 @@ productForm.addEventListener(
             );
 
             showFormMessage(
-                "Não foi possível salvar o produto.",
+                error.message || "Não foi possível salvar o produto.",
                 "error"
             );
 
@@ -781,7 +797,7 @@ productsTableBody.addEventListener(
 
             const confirmed =
                 confirm(
-                    `Excluir o produto "${product.nome}"?`
+                    `Arquivar o produto "${product.nome}"?`
                 );
 
             if (!confirmed) return;
@@ -789,27 +805,19 @@ productsTableBody.addEventListener(
 
             try {
 
-                await deleteDoc(
-                    doc(
-                        db,
-                        "empresas",
-                        empresaId,
-                        "produtos",
-                        id
-                    )
-                );
+                await updateDoc(doc(db,"empresas",empresaId,"produtos",id),{status:"inativo",atualizadoEm:serverTimestamp()});
 
                 await loadProducts();
 
             } catch (error) {
 
                 console.error(
-                    "Erro ao excluir:",
+                    "Erro ao arquivar:",
                     error
                 );
 
                 alert(
-                    "Não foi possível excluir o produto."
+                    "Não foi possível arquivar o produto."
                 );
             }
         }
@@ -1042,6 +1050,7 @@ onAuthStateChanged(
 
 
             await loadProducts();
+            if(new URLSearchParams(location.search).has("novo"))openModal();
 
 
             console.log(

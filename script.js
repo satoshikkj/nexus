@@ -2,14 +2,13 @@ import {
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
     sendPasswordResetEmail,
-    onAuthStateChanged
+    onAuthStateChanged, setPersistence, browserLocalPersistence, browserSessionPersistence, signOut
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 
 import {
     doc,
-    setDoc,
     collection,
-    addDoc,
+    writeBatch,
     serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
@@ -296,6 +295,7 @@ import { auth, db } from "./firebase.js";
 
             try {
 
+                await setPersistence(auth,document.getElementById("remember")?.checked ? browserLocalPersistence : browserSessionPersistence);
                 const userCredential =
                     await signInWithEmailAndPassword(
                         auth,
@@ -559,40 +559,16 @@ console.log(
 // CRIAR EMPRESA NO FIRESTORE
 // ==========================
 
-const empresaRef = await addDoc(
-    collection(db, "empresas"),
-    {
-        nome: company,
-        proprietarioId: user.uid,
-        criadoEm: serverTimestamp()
-    }
-);
-
-const empresaId = empresaRef.id;
-
-console.log(
-    "Empresa criada:",
-    empresaId
-);
-
-// ==========================
-// CRIAR PERFIL DO USUÁRIO
-// ==========================
-
-await setDoc(
-    doc(db, "users", user.uid),
-    {
-        nome: name,
-        email: user.email,
-        empresaId: empresaId,
-        role: "owner",
-        criadoEm: serverTimestamp()
-    }
-);
-
-console.log(
-    "Perfil do usuário criado."
-);
+const empresaRef = doc(collection(db,"empresas"));
+const batch = writeBatch(db);
+batch.set(empresaRef,{nome:company,proprietarioId:user.uid,criadoEm:serverTimestamp()});
+batch.set(doc(db,"users",user.uid),{nome:name,email:user.email,empresaId:empresaRef.id,role:"owner",criadoEm:serverTimestamp()});
+try { await batch.commit(); }
+catch (error) {
+    await signOut(auth).catch(()=>{});
+    throw new Error("Login criado, mas o cadastro da empresa falhou. Não repita o cadastro; solicite recuperação do perfil.",{cause:error});
+}
+await signOut(auth);
 
 showRegisterMessage(
     "Conta criada com sucesso!",
@@ -671,7 +647,7 @@ showRegisterMessage(
                     default:
 
                         showRegisterMessage(
-                            "Não foi possível criar sua conta."
+                            error.message?.startsWith("Login criado") ? error.message : "Não foi possível criar sua conta."
                         );
 
                 }
@@ -838,3 +814,5 @@ showRegisterMessage(
         }
 
     });
+
+if(new URLSearchParams(location.search).has("cadastro"))showRegisterScreen();

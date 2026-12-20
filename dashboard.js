@@ -1,3 +1,4 @@
+import {salesSummary,money,dateOf,orderDate} from "./src/domain.mjs";
 // =========================================
 // NEXUS — DASHBOARD
 // =========================================
@@ -199,6 +200,7 @@ async function loadProductsCount(empresaId) {
             "Erro ao carregar produtos e estoque:",
             error
         );
+        for(const id of ["productsCount","totalStock"]) {const el=document.getElementById(id);if(el)el.textContent="Indisponível";}
     }
 }
 
@@ -296,7 +298,7 @@ async function loadDashboard(user) {
             return;
         }
 
-        await loadProductsCount(empresaId);
+
 
 
         // =====================================
@@ -412,6 +414,7 @@ async function loadDashboard(user) {
         // =====================================
 
         updateCurrentDate();
+        await Promise.all([loadProductsCount(empresaId),loadMetrics(empresaId)]);
 
 
         console.log(
@@ -620,26 +623,24 @@ quickActions.forEach(
 
 
                 if (action === "new-order") {
-    window.location.href = "pedidos.html";
+    window.location.href = "pedidos.html?novo=1";
                 }
 
 
                 if (action === "new-product") {
 
-    window.location.href = "produtos.html";
+    window.location.href = "produtos.html?novo=1";
 }
 
 
                 if (action === "new-client") {
-    window.location.href = "clientes.html";
+    window.location.href = "clientes.html?novo=1";
                 }
 
 
                 if (action === "finance") {
 
-                    alert(
-                        "Módulo financeiro será implementado em breve."
-                    );
+                    window.location.href = "financeiro.html";
                 }
             }
         );
@@ -652,3 +653,32 @@ quickActions.forEach(
 // =========================================
 
 updateCurrentDate();
+
+async function loadMetrics(empresaId) {
+  const label=(id,val)=>{const el=document.getElementById(id); if(el)el.textContent=val;};
+  const results=await Promise.allSettled(["pedidos","clientes"].map(name=>getDocs(collection(db,"empresas",empresaId,name))));
+  if(results[1].status==="fulfilled") label("clientsCount",results[1].value.size); else label("clientsCount","—");
+  if(results[0].status!=="fulfilled"){
+    label("revenueCount","—");label("ordersCount","—");label("salesSummary","Não foi possível carregar os pedidos.");return;
+  }
+  const orders=results[0].value.docs.map(d=>({...d.data(),id:d.id}));
+  const month=salesSummary(orders,"month");
+  const now=new Date();
+  label("revenueCount",money(month.revenue));
+  label("ordersCount",orders.filter(o=>{const d=dateOf(o.criadoEm);return d&&d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()&&d<=now;}).length);
+  const panel=document.getElementById("salesSummary");
+  if(panel){
+    panel.replaceChildren();
+    for(const [title,value] of [["Hoje",money(salesSummary(orders,"today").revenue)],["Últimos 7 dias",money(salesSummary(orders,"7").revenue)],["Este mês",money(month.revenue)],["Ticket médio do mês",money(month.average)]]){
+      const row=document.createElement("div");const name=document.createElement("span");name.textContent=title;
+      const amount=document.createElement("strong");amount.textContent=value;row.append(name,amount);panel.append(row);
+    }
+    const note=document.createElement("small");note.textContent="Pedidos concluídos; não representa lucro nem saldo em caixa. Pedidos antigos usam a data de criação.";panel.append(note);
+  }
+  const body=document.getElementById("ordersTableBody");
+  const latest=orders.sort((a,b)=>(dateOf(b.criadoEm)?.getTime()||0)-(dateOf(a.criadoEm)?.getTime()||0)).slice(0,5);
+  if(body&&latest.length){
+    body.replaceChildren();
+    for(const o of latest){const row=document.createElement("tr");for(const v of ["#"+o.id.slice(0,6).toUpperCase(),o.clienteNome||"Balcão",dateOf(o.criadoEm)?.toLocaleDateString("pt-BR")||"—",money(o.total),({pendente:"Pendente",andamento:"Em andamento",concluido:"Concluído",cancelado:"Cancelado"})[o.status]||"—"]){const td=document.createElement("td");td.textContent=v;row.append(td);}body.append(row);}
+  }
+}
