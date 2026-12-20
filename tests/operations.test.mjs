@@ -100,3 +100,52 @@ test('legacy reconciliation requires explicit confirmation and does not move sto
  await f.run('cancelOrder',{id:'old',motivo:'Devolvido'});
  assert.equal(f.read('produtos','p1').estoque,12);
 });
+
+async function bakeryFixture(){
+ const f=fixture();
+ const flour=await f.run('saveIngredient',{id:null,nome:'Farinha',unidade:'g',estoqueInicial:10000,estoqueMinimo:1000,quantidadeReferencia:1000,custoReferencia:6.5,fornecedor:'Mercado',status:'ativo'});
+ const milk=await f.run('saveIngredient',{id:null,nome:'Leite',unidade:'ml',estoqueInicial:5000,estoqueMinimo:500,quantidadeReferencia:1000,custoReferencia:5,fornecedor:'',status:'ativo'});
+ const recipe=await f.run('saveRecipe',{id:null,produtoId:'p1',nome:'Pão de leite',rendimento:20,ingredientes:[{insumoId:flour.id,quantidade:500},{insumoId:milk.id,quantidade:250}],custoAdicional:1,instrucoes:'Misturar e assar',status:'ativo'});
+ return {f,flour:flour.id,milk:milk.id,recipe:recipe.id};
+}
+test('production deducts ingredients and increases finished goods atomically with cost snapshot',async()=>{
+ const {f,flour,milk,recipe}=await bakeryFixture();
+ const result=await f.run('recordProduction',{receitaId:recipe,expectedRevision:1,lotes:2,rendimentoReal:38,expectedCostCentavos:1100,confirmado:true,lote:'P001',validade:'2026-12-22',observacoes:'2 unidades perdidas'},{id:'production_stable_12345'});
+ assert.equal(f.read('insumos',flour).estoque,9000);assert.equal(f.read('insumos',milk).estoque,4500);assert.equal(f.read('produtos','p1').estoque,48);
+ const batch=f.read('producoes',result.id);assert.equal(batch.rendimentoEsperado,40);assert.equal(batch.perdaUnidades,2);assert.equal(batch.custoTotalCentavos,1100);assert.equal(batch.custoUnitarioCentavos,29);
+ assert.equal(f.read('produtos','p1').custo,.44); // (10 x 1.00 + 11.00) / 48
+ assert.equal([...f.records.keys()].filter(k=>k.startsWith(base+'/movimentosInsumos/production_stable')).length,2);
+ assert.equal([...f.records.keys()].filter(k=>k.startsWith(base+'/movimentosEstoque/production_stable')).length,1);
+ const retry=await f.run('recordProduction',{receitaId:recipe,expectedRevision:1,lotes:2,rendimentoReal:38,expectedCostCentavos:1100,confirmado:true,lote:'P001',validade:'2026-12-22',observacoes:'2 unidades perdidas'},{id:'production_stable_12345'});
+ assert.deepEqual(result,retry);assert.equal(f.read('produtos','p1').estoque,48);
+});
+test('production rejects insufficient inputs, stale estimate and unauthorized company without writes',async()=>{
+ const {f,recipe}=await bakeryFixture();
+ const payload={receitaId:recipe,expectedRevision:1,lotes:21,rendimentoReal:400,expectedCostCentavos:11550,confirmado:true,lote:'',validade:null,observacoes:''};
+ const snapshot=structuredClone([...f.records]);
+ await assert.rejects(f.run('recordProduction',payload),/insuficiente/);assert.deepEqual([...f.records],snapshot);
+ await assert.rejects(f.run('recordProduction',{...payload,lotes:1,rendimentoReal:20,expectedCostCentavos:1}),/custo de referência mudou/);
+ await assert.rejects(f.run('recordProduction',{...payload,expectedRevision:2}),/ficha mudou/);
+ await assert.rejects(f.run('recordProduction',payload,{uid:'outro'}),/Acesso/);assert.deepEqual([...f.records],snapshot);
+});
+test('missing ingredient cost is explicit, no fabricated cost/margin',async()=>{
+ const {f,milk,recipe}=await bakeryFixture();
+ await f.run('saveIngredient',{id:milk,nome:'Leite',unidade:'ml',estoqueInicial:0,estoqueMinimo:500,quantidadeReferencia:1000,custoReferencia:null,fornecedor:'',status:'ativo'});
+ const result=await f.run('recordProduction',{receitaId:recipe,expectedRevision:1,lotes:1,rendimentoReal:20,expectedCostCentavos:null,confirmado:true,observacoes:'Custo de leite pendente'});
+ assert.equal(result.custoTotalCentavos,null);assert.equal(f.read('producoes',result.id).insumosSemCusto,1);assert.equal(f.read('produtos','p1').custo,null);
+});
+test('ingredient unit is immutable and physical count checks concurrency',async()=>{
+ const {f,flour}=await bakeryFixture();
+ const data={id:flour,nome:'Farinha',unidade:'ml',estoqueInicial:0,estoqueMinimo:1000,quantidadeReferencia:1000,custoReferencia:6.5,fornecedor:'',status:'ativo'};
+ await assert.rejects(f.run('saveIngredient',data),/unidade/);
+ await f.run('adjustIngredient',{insumoId:flour,tipo:'entrada',quantidade:1000,motivo:'Compra',expectedStock:10000});
+ await assert.rejects(f.run('adjustIngredient',{insumoId:flour,tipo:'inventario',quantidade:10000,motivo:'Contagem',expectedStock:10000}),/mudou/);
+ assert.equal(f.read('insumos',flour).estoque,11000);
+});
+test('a failed batch records actual zero yield without generating stock',async()=>{
+ const {f,flour,recipe}=await bakeryFixture();
+ const payload={receitaId:recipe,expectedRevision:1,lotes:1,rendimentoReal:0,expectedCostCentavos:550,confirmado:true,observacoes:''};
+ await assert.rejects(f.run('recordProduction',payload),/perda integral/);
+ const r=await f.run('recordProduction',{...payload,observacoes:'Massa descartada'});
+ assert.equal(f.read('insumos',flour).estoque,9500);assert.equal(f.read('produtos','p1').estoque,10);assert.equal(f.read('producoes',r.id).custoUnitarioCentavos,null);assert.equal(f.read('producoes',r.id).perdaUnidades,20);
+});

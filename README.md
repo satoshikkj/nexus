@@ -2,7 +2,7 @@
 
 Seu negócio. Seu controle. Seu futuro.
 
-**Projeto Happy Nation — Fase 1.2 (piloto)**. Plataforma web HTML/CSS/JavaScript integrada ao Firebase. Veja [auditoria da Fase 1.1](docs/AUDITORIA-FASE-1.md) e [entrega e homologação da Fase 1.2](docs/FASE-1-2.md).
+**Projeto Happy Nation — V1.3 (piloto; produção antecipada da Fase 2)**. Plataforma web HTML/CSS/JavaScript integrada ao Firebase. Veja [auditoria da Fase 1.1](docs/AUDITORIA-FASE-1.md) [entrega e homologação da Fase 1.2](docs/FASE-1-2.md) e [módulo de produção V1.3](docs/FASE-1-3.md).
 
 ## Rotas
 - `landing.html`: apresentação e demo isolada (não acessa dados reais).
@@ -10,6 +10,7 @@ Seu negócio. Seu controle. Seu futuro.
 - `dashboard.html`, `produtos.html`, `clientes.html`, `pedidos.html`, `financeiro.html`: módulos existentes ampliados.
 - `pedidos.html?pos=1`: venda de balcão com registro manual do pagamento.
 - `operacoes.html?view=estoque|caixa|contas`: movimentações, sessões de caixa e agenda financeira.
+- `producao.html?view=insumos|receitas|ordem|historico`: matérias-primas, fichas técnicas, fabricação, custos estimados e histórico.
 - `comprovante.html?id=...`: comprovante gerencial não fiscal.
 - `functions/operations.mjs`: motor comum; `src/operations.js`: adaptador piloto ou backend.
 - `firebase.server.json` e `firestore.server.rules`: modo servidor com escrita operacional exclusivamente via callable (homologação pendente).
@@ -19,7 +20,7 @@ Seu negócio. Seu controle. Seu futuro.
 Sirva o diretório com `python3 -m http.server 8000`. Abra `http://localhost:8000/landing.html` para a demonstração isolada. As páginas operacionais usam a configuração Firebase existente: não faça testes com dados pessoais ou reais.
 
 ```sh
-node --test tests/domain.test.mjs tests/operations.test.mjs
+node --test tests/domain.test.mjs tests/operations.test.mjs tests/production.test.mjs
 python3 tests/check_html.py
 for f in *.js src/*.js src/*.mjs functions/*.mjs; do node --input-type=module --check < "$f" || exit 1; done
 ```

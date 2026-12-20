@@ -95,6 +95,40 @@ service cloud.firestore {
           && request.resource.data.status in ['liquidada','cancelada']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','liquidadaEm','dataLiquidacao','confirmacao','canceladaEm','motivoCancelamento','atualizadoEm']);
       }
+      match /insumos/{id} {
+        allow read: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId) && request.resource.data.nome is string
+          && request.resource.data.unidade in ['g','ml','un'] && request.resource.data.estoque is int
+          && request.resource.data.estoque >= 0 && request.resource.data.estoqueMinimo is int
+          && request.resource.data.estoqueMinimo >= 0 && request.resource.data.quantidadeReferencia is int
+          && request.resource.data.quantidadeReferencia > 0
+          && (request.resource.data.custoReferenciaCentavos == null || (request.resource.data.custoReferenciaCentavos is int && request.resource.data.custoReferenciaCentavos >= 0))
+          && request.resource.data.status in ['ativo','inativo']
+          && (request.method == 'create' || request.resource.data.unidade == resource.data.unidade);
+      }
+      match /receitas/{id} {
+        allow read: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId) && request.resource.data.nome is string
+          && request.resource.data.produtoId is string && request.resource.data.rendimento is int && request.resource.data.rendimento > 0
+          && request.resource.data.revisao is int && request.resource.data.revisao > 0
+          && request.resource.data.ingredientes is list && request.resource.data.ingredientes.size() > 0 && request.resource.data.ingredientes.size() <= 40
+          && request.resource.data.custoAdicionalCentavos is int && request.resource.data.custoAdicionalCentavos >= 0
+          && request.resource.data.status in ['ativo','inativo'];
+      }
+      match /movimentosInsumos/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.antes is int && request.resource.data.depois is int
+          && request.resource.data.antes >= 0 && request.resource.data.depois >= 0
+          && request.resource.data.quantidade == request.resource.data.depois - request.resource.data.antes;
+      }
+      match /producoes/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.status == 'concluido' && request.resource.data.rendimentoReal is int
+          && request.resource.data.rendimentoReal >= 0 && request.resource.data.consumo is list
+          && request.resource.data.consumo.size() > 0 && request.resource.data.consumo.size() <= 40;
+      }
       match /despesas/{id} {
         allow read: if isOwner(empresaId);
         allow create: if isOwner(empresaId) && request.resource.data.descricao is string

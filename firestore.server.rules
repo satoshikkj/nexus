@@ -43,7 +43,7 @@ service cloud.firestore {
         allow create, update: if isOwner(empresaId) && request.resource.data.nome is string && request.resource.data.nome.size() > 0;
       }
       match /{col}/{id} {
-        allow read: if isOwner(empresaId) && col in ['produtos','pedidos','despesas','operacoes','movimentosEstoque','movimentosCaixa','caixas','sessoesCaixa','contas'];
+        allow read: if isOwner(empresaId) && col in ['produtos','pedidos','despesas','operacoes','movimentosEstoque','movimentosCaixa','caixas','sessoesCaixa','contas','insumos','receitas','movimentosInsumos','producoes'];
         // Sem escrita direta: Admin SDK do callable só após validação de proprietário e operação.
       }
     }

@@ -1,6 +1,7 @@
 // Motor compartilhado. O adaptador servidor usa o UID verificado pelo Firebase Auth.
 // Nenhuma função lê ou escreve fora da empresa vinculada ao proprietário.
 import {cents,normalizeItems,totalItems,nextStock} from './domain.mjs';
+import {ingredientUnits,normalizeRecipeIngredients,estimateProduction,averageProductionCost} from './production.mjs';
 export class BusinessError extends Error { constructor(message, code='failed-precondition'){super(message);this.code=code;} }
 const fail=(message,code)=>{throw new BusinessError(message,code);};
 const id=(v)=>{if(typeof v!=='string'||!v||v.length>100||!/^[A-Za-z0-9_-]+$/.test(v))fail('Identificador inválido.','invalid-argument');return v;};
@@ -80,6 +81,79 @@ export async function executeOperation(tx,request,ctx){
    const after=p.tipo==='inventario'?n:p.tipo==='entrada'?before+n:before-n;
    quantity(after);if(p.tipo==='inventario'&&before!==p.expectedStock)fail('O estoque mudou. Confira a contagem novamente.');
    stockMovement(key,old,before,after,p.tipo,reason);result={id:key,estoque:after};
+ }else if(action==='saveIngredient'){
+   const key=p.id?id(p.id):op,old=await get('insumos',key);
+   if(p.id&&!old)fail('Ingrediente não encontrado.');
+   if(!p.id&&old)fail('Ingrediente já existe.');
+   if(!ingredientUnits.includes(p.unidade)||old&&old.unidade!==p.unidade)fail('A unidade de um ingrediente existente não pode ser alterada.','invalid-argument');
+   if(!['ativo','inativo'].includes(p.status))fail('Status inválido.','invalid-argument');
+   const reference=quantity(p.quantidadeReferencia);if(!reference)fail('Informe a quantidade de referência.','invalid-argument');
+   const data={nome:text(p.nome,200,true),unidade:p.unidade,estoqueMinimo:quantity(p.estoqueMinimo??0),
+     quantidadeReferencia:reference,custoReferenciaCentavos:p.custoReferencia===null?null:amount(p.custoReferencia),
+     fornecedor:text(p.fornecedor??'',200),status:p.status,atualizadoEm:now};
+   if(old)update(path('insumos',key),data);
+   else {
+     const stock=quantity(p.estoqueInicial);
+     set(path('insumos',key),{...data,estoque:stock,criadoEm:now});
+     if(stock)audit('movimentosInsumos',op+'_0',{insumoId:key,insumoNome:data.nome,unidade:data.unidade,tipo:'entrada',quantidade:stock,antes:0,depois:stock,motivo:'Estoque inicial',producaoId:null});
+   }
+   result={id:key};
+ }else if(action==='adjustIngredient'){
+   const key=id(p.insumoId),old=await get('insumos',key);if(!old)fail('Ingrediente não encontrado.');
+   const before=quantity(old.estoque),n=quantity(p.quantidade),reason=text(p.motivo,250,true);
+   if(!['entrada','saida','perda','inventario'].includes(p.tipo)||(!n&&p.tipo!=='inventario'))fail('Quantidade ou tipo inválido.','invalid-argument');
+   if(p.tipo==='inventario'&&p.expectedStock!==before)fail('O estoque mudou. Refaça a contagem.');
+   const after=quantity(p.tipo==='inventario'?n:p.tipo==='entrada'?before+n:before-n);
+   if(before===after)fail('O estoque não mudou.');
+   update(path('insumos',key),{estoque:after,atualizadoEm:now});
+   audit('movimentosInsumos',op+'_0',{insumoId:key,insumoNome:old.nome,unidade:old.unidade,tipo:p.tipo,quantidade:after-before,antes:before,depois:after,motivo:reason,producaoId:null});
+   result={id:key,estoque:after};
+ }else if(action==='saveRecipe'){
+   const key=p.id?id(p.id):op,old=await get('receitas',key);
+   if(p.id&&!old)fail('Ficha técnica não encontrada.');
+   if(!p.id&&old)fail('Ficha técnica já existe.');
+   if(old&&old.revisao!==p.expectedRevision)fail('A ficha técnica mudou. Reabra antes de editar.');
+   const outputId=id(p.produtoId),product=await get('produtos',outputId);if(!product||product.status==='inativo')fail('Produto final indisponível.');
+   let rows;try{rows=normalizeRecipeIngredients(p.ingredientes);}catch(e){fail(e.message,'invalid-argument');}
+   const sources=await Promise.all(rows.map(r=>get('insumos',id(r.insumoId))));
+   if(sources.some(s=>!s||s.status==='inativo'))fail('Selecione apenas ingredientes ativos.');
+   const rendimento=quantity(p.rendimento);if(!rendimento)fail('Rendimento deve ser maior que zero.','invalid-argument');
+   if(!['ativo','inativo'].includes(p.status))fail('Status inválido.','invalid-argument');
+   const data={nome:text(p.nome,200,true),produtoId:outputId,produtoNome:product.nome,rendimento,ingredientes:rows,
+      custoAdicionalCentavos:amount(p.custoAdicional??0),instrucoes:text(p.instrucoes??'',2000),status:p.status,revisao:(old?.revisao||0)+1,atualizadoEm:now};
+   if(old)update(path('receitas',key),data);else set(path('receitas',key),{...data,criadoEm:now});
+   result={id:key,revisao:data.revisao};
+ }else if(action==='recordProduction'){
+   const key=id(p.receitaId),recipe=await get('receitas',key);if(!recipe||recipe.status==='inativo')fail('Ficha técnica indisponível.');
+   if(recipe.revisao!==p.expectedRevision)fail('A ficha mudou. Reabra a ordem de produção.');
+   if(p.confirmado!==true)fail('Confirme que a produção foi realizada.','invalid-argument');
+   const productId=id(recipe.produtoId),product=await get('produtos',productId);if(!product||product.status==='inativo')fail('Produto final indisponível.');
+   const rows=normalizeRecipeIngredients(recipe.ingredientes);
+   const sources=await Promise.all(rows.map(async r=>{const source=await get('insumos',id(r.insumoId));return source?{...source,id:r.insumoId}:null;}));
+   if(sources.some(s=>!s))fail('Ingrediente não encontrado.');
+   let plan;try{plan=estimateProduction(recipe,sources,p.lotes,p.rendimentoReal);}catch(e){fail(e.message,'invalid-argument');}
+   if(plan.faltas.length)fail('Estoque de ingredientes insuficiente: '+plan.faltas.map(x=>x.nome+' ('+x.quantidade+' '+x.unidade+')').join(', '));
+   if(plan.custoTotalCentavos!==p.expectedCostCentavos)fail('O custo de referência mudou. Atualize a estimativa antes de confirmar.');
+   const current=quantity(product.estoque),after=quantity(current+plan.rendimentoReal);
+   const oldCost=product.custo==null?null:amount(product.custo);
+   const average=averageProductionCost(current,oldCost,plan.rendimentoReal,plan.custoTotalCentavos);
+   if(average!==null&&average>100_000_000_000)fail('O custo médio excede o limite monetário do cadastro.');
+   const lote=text(p.lote??'',100),validade=p.validade?validDate(p.validade):null;
+   const observation=text(p.observacoes??'',1000);
+   if(plan.rendimentoReal===0&&!observation)fail('Informe o motivo da perda integral da produção.');
+   for(const [i,consumed] of plan.consumo.entries()){
+     update(path('insumos',consumed.insumoId),{estoque:consumed.depois,atualizadoEm:now});
+     audit('movimentosInsumos',op+'_'+i,{insumoId:consumed.insumoId,insumoNome:consumed.nome,unidade:consumed.unidade,tipo:'producao',
+        quantidade:-consumed.quantidade,antes:consumed.antes,depois:consumed.depois,motivo:'Consumo da ficha técnica',producaoId:op});
+   }
+   if(plan.rendimentoReal){
+     update(path('produtos',productId),{estoque:after,custo:average===null?null:average/100,atualizadoEm:now});
+     audit('movimentosEstoque',op+'_produto',{produtoId:productId,produtoNome:product.nome,tipo:'producao',quantidade:plan.rendimentoReal,antes:current,depois:after,motivo:'Produto fabricado',pedidoId:null,producaoId:op});
+   }
+   audit('producoes',op,{...plan,receitaId:key,receitaNome:recipe.nome,revisao:recipe.revisao,produtoId:productId,produtoNome:product.nome,
+      lote:lote||op.slice(0,12).toUpperCase(),validade,observacoes:observation,status:'concluido',
+      custoAnteriorCentavos:oldCost,custoMedioProdutoCentavos:average,estoqueProdutoAntes:current,estoqueProdutoDepois:after});
+   result={id:op,rendimentoReal:plan.rendimentoReal,custoTotalCentavos:plan.custoTotalCentavos,custoUnitarioCentavos:plan.custoUnitarioCentavos};
  }else if(action==='saveOrder'){
    const key=p.id?id(p.id):op,old=await get('pedidos',key);
    if(p.id&&!old)fail('Pedido não encontrado.');
