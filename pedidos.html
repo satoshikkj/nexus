@@ -112,6 +112,10 @@
                     <span>Pedidos</span>
                 </a>
 <a href="pedidos.html?pos=1" class="nav-item"><span class="nav-icon">▣</span><span>PDV</span></a>
+<a href="operacoes.html?view=estoque" class="nav-item"><span class="nav-icon">◇</span><span>Estoque</span></a>
+<a href="producao.html" class="nav-item"><span class="nav-icon">▧</span><span>Produção</span></a>
+<a href="operacoes.html?view=caixa" class="nav-item"><span class="nav-icon">▣</span><span>Caixa</span></a>
+<a href="operacoes.html?view=contas" class="nav-item"><span class="nav-icon">↔</span><span>Contas</span></a>
 
 
                 <a href="financeiro.html" class="nav-item">
@@ -408,10 +412,9 @@
                             Concluído
                         </option>
 
-                        <option value="cancelado">
-                            Cancelado
-                        </option>
 
+
+                    <option value="cancelado">Cancelado</option>
                     </select>
 
                 </div>
@@ -733,9 +736,7 @@
                             Concluído
                         </option>
 
-                        <option value="cancelado">
-                            Cancelado
-                        </option>
+
 
                     </select>
 
@@ -745,7 +746,10 @@
 
                 <div id="posFields" hidden>
                     <div class="form-group"><label for="posPayment">Pagamento recebido fora do NEXUS</label>
-                    <select id="posPayment"><option value="">Selecione</option><option value="dinheiro">Dinheiro</option><option value="pix">PIX</option><option value="cartao">Cartão</option></select></div>
+                    <select id="posPayment"><option value="">Selecione</option><option value="dinheiro">Dinheiro</option><option value="pix">PIX</option><option value="cartao">Cartão</option><option value="dividido">Dividido</option></select></div>
+<div id="splitPayments" hidden class="phase-form"><label>Dinheiro (R$)<input id="payCash" type="number" min="0" step="0.01" value="0"></label><label>PIX (R$)<input id="payPix" type="number" min="0" step="0.01" value="0"></label><label>Cartão (R$)<input id="payCard" type="number" min="0" step="0.01" value="0"></label></div>
+<div class="form-group"><label for="cashTendered">Dinheiro entregue (opcional, para calcular troco)</label><input id="cashTendered" type="number" min="0" step="0.01"><small id="changeHint"></small></div>
+<p><a href="operacoes.html?view=caixa">Conferir caixa aberto</a></p>
                     <label><input type="checkbox" id="posConfirmed"> Confirmo que recebi o pagamento externamente. O NEXUS apenas registra a venda.</label>
                 </div>
                 <!-- OBSERVAÇÕES -->

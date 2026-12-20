@@ -85,6 +85,10 @@
                         <span>Pedidos</span>
                     </a>
 <a href="pedidos.html?pos=1" class="nav-item"><span class="nav-icon">▣</span><span>PDV</span></a>
+<a href="operacoes.html?view=estoque" class="nav-item"><span class="nav-icon">◇</span><span>Estoque</span></a>
+<a href="producao.html" class="nav-item"><span class="nav-icon">▧</span><span>Produção</span></a>
+<a href="operacoes.html?view=caixa" class="nav-item"><span class="nav-icon">▣</span><span>Caixa</span></a>
+<a href="operacoes.html?view=contas" class="nav-item"><span class="nav-icon">↔</span><span>Contas</span></a>
 
                     <a
                         href="produtos.html"
@@ -634,7 +638,8 @@
 
                 </div>
 
-            <section class="finance-panel phase-expenses">
+            <section class="finance-panel phase-expenses"><h3>Margem bruta estimada</h3><p>Calculada sobre o custo unitário registrado nos itens da venda. Não inclui despesas, impostos, taxas nem constitui lucro contábil.</p><div class="phase-summary"><div><span>Custo dos produtos vendidos</span><strong id="cmvValue">—</strong></div><div><span>Margem bruta estimada (R$)</span><strong id="grossMarginValue">—</strong></div></div><p id="costCoverage" role="status">Carregando custos…</p><a href="operacoes.html?view=contas">Gerenciar contas e vencimentos →</a></section>
+<section class="finance-panel phase-expenses">
 <h3>Despesas registradas</h3><p>Registre despesas já incorridas. O resultado abaixo é apenas gerencial; não inclui custos de produtos, impostos ou valores a receber não lançados.</p>
 <div class="phase-summary"><div><span>Despesas no período</span><strong id="expenseTotal">—</strong></div><div><span>Faturamento menos despesas registradas</span><strong id="estimatedResult">—</strong></div></div>
 <form id="expenseForm" class="phase-form">

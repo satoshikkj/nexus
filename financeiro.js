@@ -1,4 +1,5 @@
-import {cents,periodBounds,orderDate,money} from "./src/domain.mjs";
+import {command,newOperationId} from "./src/operations.js";
+import {cents,periodBounds,orderDate,money,costSummary} from "./src/domain.mjs";
 import {
     onAuthStateChanged,
     signOut
@@ -508,6 +509,7 @@ function renderFinance() {
 
     renderTable(filteredOrders);
     renderExpenses();
+    renderCostSummary();
 }
 
 
@@ -1170,10 +1172,11 @@ function renderExpenses(){
     const tr=document.createElement("tr");
     for(const value of [e.data,e.descricao,e.categoria,money(e.valor)]){const td=document.createElement("td");td.textContent=value;tr.append(td);}
     const td=document.createElement("td");const button=document.createElement("button");button.textContent="Anular";
-    button.addEventListener("click",async()=>{if(!confirm("Anular a despesa? O registro será preservado."))return;button.disabled=true;try{await updateDoc(doc(expensesRef(),e.id),{cancelada:true,atualizadoEm:serverTimestamp()});await loadExpenses();}catch(err){expenseMessage.textContent="Falha ao anular a despesa.";button.disabled=false;}});
+    button.addEventListener("click",async()=>{if(!confirm("Anular a despesa? O registro será preservado."))return;button.disabled=true;try{await command(currentEmpresaId,"voidExpense",{id:e.id});await loadExpenses();}catch(err){expenseMessage.textContent="Falha ao anular a despesa.";button.disabled=false;}});
     td.append(button);tr.append(td);rows.append(tr);
   }
 }
+let expenseOperationId=newOperationId();
 expenseForm.addEventListener("submit",async e=>{
   e.preventDefault();if(!currentEmpresaId||!expensesReady)return;
   const btn=document.getElementById("expenseSave");if(btn.disabled)return;
@@ -1182,7 +1185,8 @@ expenseForm.addEventListener("submit",async e=>{
     const categoria=document.getElementById("expenseCategory").value.trim();
     const valor=cents(document.getElementById("expenseAmount").value)/100;
     if(!descricao||!categoria||valor<=0||expenseDate.value>localDate()||!expenseDate.value)throw new Error("Dados inválidos.");
-    await addDoc(expensesRef(),{descricao,categoria,valor,data:expenseDate.value,cancelada:false,criadoEm:serverTimestamp()});
+    await command(currentEmpresaId,"createExpense",{descricao,categoria,valor,data:expenseDate.value},expenseOperationId);
+    expenseOperationId=newOperationId();
     expenseForm.reset();expenseDate.value=localDate();await loadExpenses();
   }catch(err){expenseMessage.textContent=err.message||"Não foi possível registrar a despesa.";}finally{btn.disabled=false;}
 });
@@ -1193,3 +1197,14 @@ document.getElementById("exportFinance").addEventListener("click",()=>{
   const url=URL.createObjectURL(new Blob(["﻿"+data.map(row=>row.map(cell).join(";")).join("\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="nexus-financeiro.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
+
+function renderCostSummary(){
+ const cmv=document.getElementById("cmvValue"),gross=document.getElementById("grossMarginValue"),note=document.getElementById("costCoverage");
+ if(!ordersReady){cmv.textContent=gross.textContent="—";note.textContent="Dados de vendas indisponíveis.";return;}
+ try{
+ const summary=costSummary(orders.filter(isWithinSelectedPeriod));
+ cmv.textContent=summary.cmv===null?"Incompleto":money(summary.cmv);
+ gross.textContent=summary.margemBruta===null?"Indisponível":money(summary.margemBruta);
+ note.textContent=summary.semCusto?summary.semCusto+" pedido(s) sem custo histórico completo. CMV conhecido: "+money(summary.cmvConhecido)+".":summary.conhecidos+" pedido(s) com custo registrado.";
+ }catch{cmv.textContent=gross.textContent="—";note.textContent="Não foi possível calcular custos históricos.";}
+}

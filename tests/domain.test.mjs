@@ -38,3 +38,9 @@ test('financial periods use completion date, omit cancellations and future dates
  assert.deepEqual(salesSummary(rows,'7',now),{revenue:30,count:2,average:15});
  assert.equal(periodBounds('90',now)[0].getDate(),22);
 });
+test('gross margin does not invent missing historic costs',async()=>{
+ const {costSummary}=await import('../functions/domain.mjs');
+ const o={status:'concluido',total:10,itens:[{quantidade:2,custoUnitario:2.5}]};
+ assert.equal(costSummary([o]).margemBruta,5);
+ assert.equal(costSummary([o,{status:'concluido',total:8,itens:[{quantidade:1,custoUnitario:null}]}]).margemBruta,null);
+});

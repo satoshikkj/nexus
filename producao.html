@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NEXUS — Produção</title><link rel="stylesheet" href="src/operations.css"><link rel="stylesheet" href="src/production.css"></head>
+<body>
+<header class="op-top"><a class="op-brand" href="dashboard.html">NEXUS</a><span id="companyLabel">Carregando empresa…</span><a href="dashboard.html">Dashboard</a></header>
+<main class="op-main">
+<div class="op-heading"><div><h1>Produção</h1><p>Controle matérias-primas, fichas técnicas e fabricação de produtos.</p></div><a class="op-button secondary" href="produtos.html">Produtos finais</a></div>
+<nav class="op-nav" aria-label="Produção"><a href="producao.html?view=insumos" data-view="insumos">Matérias-primas</a><a href="producao.html?view=receitas" data-view="receitas">Fichas técnicas</a><a href="producao.html?view=ordem" data-view="ordem">Registrar produção</a><a href="producao.html?view=historico" data-view="historico">Histórico</a></nav>
+<p id="productionStatus" class="op-status" role="status">Carregando registros…</p>
+<div id="productionContent" hidden>
+<div class="op-metrics"><article><span>Insumos ativos</span><strong id="activeIngredients">—</strong></article><article><span>Insumos no mínimo ou abaixo</span><strong id="criticalIngredients">—</strong></article><article><span>Fichas técnicas ativas</span><strong id="activeRecipes">—</strong></article></div>
+<section id="viewInsumos" hidden>
+<div class="op-panel"><div class="op-heading"><h2 id="ingredientTitle">Cadastrar matéria-prima</h2><button type="button" class="secondary" id="clearIngredient">Novo insumo</button></div>
+<p class="op-muted">Use gramas (g), mililitros (ml) ou unidades. Exemplo: 5 kg de farinha = 5.000 g; preço por 1 kg = custo de referência para 1.000 g.</p>
+<form id="ingredientForm" class="op-form"><input type="hidden" id="ingredientId">
+<label>Nome<input id="ingredientName" required maxlength="200" placeholder="Farinha de trigo"></label>
+<label>Unidade base<select id="ingredientUnit"><option value="g">Grama (g)</option><option value="ml">Mililitro (ml)</option><option value="un">Unidade</option></select></label>
+<label>Estoque inicial na unidade base<input id="ingredientStock" type="number" min="0" step="1" value="0" required></label>
+<label>Estoque mínimo<input id="ingredientMin" type="number" min="0" step="1" value="0" required></label>
+<label>Quantidade de referência<input id="ingredientRef" type="number" min="1" step="1" value="1000" required></label>
+<label>Custo da referência (R$, opcional)<input id="ingredientCost" type="number" min="0" step="0.01" placeholder="Não informado"></label>
+<label>Fornecedor (opcional)<input id="ingredientSupplier" maxlength="200"></label>
+<label>Status<select id="ingredientState"><option value="ativo">Ativo</option><option value="inativo">Arquivado</option></select></label>
+<button type="submit">Salvar insumo</button></form></div>
+<div class="op-panel"><h2>Movimentar ingrediente</h2><form id="ingredientMoveForm" class="op-form"><label>Ingrediente<select id="ingredientMove" required></select></label><label>Tipo<select id="ingredientMoveType"><option value="entrada">Entrada</option><option value="saida">Saída</option><option value="perda">Perda</option><option value="inventario">Contagem física</option></select></label><label><span id="ingredientMoveLabel">Quantidade na unidade base</span><input id="ingredientMoveQty" type="number" min="0" step="1" required></label><label>Motivo<input id="ingredientMoveReason" maxlength="250" required></label><button type="submit">Registrar movimento</button></form></div>
+<div class="op-panel"><h2>Matérias-primas cadastradas</h2><div class="op-table"><table><thead><tr><th>Ingrediente</th><th>Estoque</th><th>Mínimo</th><th>Custo de referência</th><th>Fornecedor</th><th>Situação</th><th>Ação</th></tr></thead><tbody id="ingredientRows"></tbody></table></div></div>
+</section>
+<section id="viewReceitas" hidden>
+<div class="op-panel"><div class="op-heading"><h2 id="recipeTitle">Nova ficha técnica</h2><button type="button" class="secondary" id="clearRecipe">Nova ficha</button></div>
+<form id="recipeForm"><input type="hidden" id="recipeId"><div class="op-form">
+<label>Nome da ficha<input id="recipeName" required maxlength="200" placeholder="Pão francês"></label><label>Produto acabado<select id="recipeProduct" required></select></label><label>Rendimento por receita (un.)<input id="recipeYield" type="number" min="1" step="1" required></label>
+<label>Custo adicional por receita (R$)<input id="recipeExtra" type="number" min="0" step="0.01" value="0"></label><label>Status<select id="recipeState"><option value="ativo">Ativa</option><option value="inativo">Arquivada</option></select></label></div>
+<h3>Ingredientes por receita</h3><div id="recipeIngredients" class="recipe-ingredients"></div><button type="button" id="addIngredient" class="secondary">Adicionar ingrediente</button>
+<label class="wide-label">Modo de preparo (opcional)<textarea id="recipeInstructions" maxlength="2000" rows="3"></textarea></label>
+<p id="recipeEstimate" class="op-muted" role="status">Informe os ingredientes e o rendimento para calcular.</p><button type="submit">Salvar ficha técnica</button></form></div>
+<div class="op-panel"><h2>Fichas técnicas</h2><div class="op-table"><table><thead><tr><th>Ficha</th><th>Produto</th><th>Rendimento</th><th>Ingredientes</th><th>Revisão</th><th>Status</th><th>Ação</th></tr></thead><tbody id="recipeRows"></tbody></table></div></div>
+</section>
+<section id="viewOrdem" hidden>
+<div class="op-panel"><h2>Registrar fabricação realizada</h2><p class="op-muted">A confirmação consome matérias-primas de acordo com a ficha escolhida e adiciona somente as unidades efetivamente produzidas ao estoque de produtos.</p>
+<form id="batchForm"><div class="op-form">
+<label>Ficha técnica<select id="batchRecipe" required></select></label><label>Número de receitas / bateladas<input id="batchLots" type="number" value="1" min="1" max="10000" step="1" required></label><label>Unidades boas produzidas<input id="batchActual" type="number" min="0" step="1" required></label><label>Identificação do lote (opcional)<input id="batchCode" maxlength="100" placeholder="Gerada se vazia"></label><label>Validade informada (opcional)<input id="batchExpiry" type="date"></label></div>
+<label class="wide-label">Observações / motivo de perda<textarea id="batchNotes" maxlength="1000" rows="3"></textarea></label>
+<div id="batchPreview" class="production-preview" aria-live="polite"><p>Selecione uma ficha para estimar o consumo.</p></div>
+<p class="op-muted">O custo por unidade usa o rendimento real. Quando houver dados completos, o custo médio estimado do produto será atualizado; se existir custo desconhecido, a margem ficará indisponível.</p>
+<label class="production-confirm"><input type="checkbox" id="batchConfirmed" required> Confirmo que a fabricação foi efetivamente realizada e revisei as quantidades consumidas e produzidas.</label>
+<button type="submit" id="saveBatch">Confirmar produção</button></form></div>
+</section>
+<section id="viewHistorico" hidden>
+<div class="op-panel"><div class="op-heading"><h2>Últimos 50 lotes registrados</h2><button type="button" id="exportProduction" class="secondary">Exportar CSV</button></div>
+<p class="op-muted">As validades são informações declaradas no lote; não há rastreamento físico por lote no PDV nesta versão.</p>
+<div class="op-table"><table><thead><tr><th>Data</th><th>Lote / produto</th><th>Esperado</th><th>Produzido</th><th>Perda</th><th>Custo total</th><th>Custo/un.</th><th>Validade</th><th>Detalhes</th></tr></thead><tbody id="batchRows"></tbody></table></div></div>
+<div class="op-panel"><h2>Últimas 50 movimentações de insumos</h2><div class="op-table"><table><thead><tr><th>Data</th><th>Ingrediente</th><th>Tipo</th><th>Variação</th><th>Saldo</th><th>Motivo</th></tr></thead><tbody id="ingredientHistoryRows"></tbody></table></div></div>
+</section>
+</div></main><footer class="op-footer">NEXUS — Smart Business System</footer><script type="module" src="src/production-page.js"></script></body></html>

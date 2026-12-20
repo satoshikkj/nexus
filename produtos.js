@@ -1,3 +1,4 @@
+import {command,newOperationId} from "./src/operations.js";
 import {
     onAuthStateChanged,
     signOut
@@ -177,7 +178,9 @@ function escapeHTML(value) {
 // ===============================
 
 let originalStock=null;
+let productOperationId;
 function openModal(product = null) {
+    productOperationId=newOperationId();
     originalStock=product ? Number(product.estoque) : null;
 
     productForm.reset();
@@ -649,68 +652,11 @@ productForm.addEventListener(
 
         try {
 
-            if (productId.value) {
-
-                const productRef =
-                    doc(
-                        db,
-                        "empresas",
-                        empresaId,
-                        "produtos",
-                        productId.value
-                    );
-
-                await runTransaction(db,async tx=>{
-                    const snapshot=await tx.get(productRef);
-                    if(!snapshot.exists())throw new Error("Produto não encontrado.");
-                    const current=Number(snapshot.data().estoque);
-                    const fields={...data,atualizadoEm:serverTimestamp()};
-                    if(stock===originalStock) delete fields.estoque;
-                    else if(current!==originalStock) throw new Error("O estoque mudou desde a abertura do formulário. Reabra o produto para ajustar.");
-                    tx.update(productRef,fields);
-                });
-
-                showFormMessage(
-                    "Produto atualizado com sucesso!",
-                    "success"
-                );
-
-            } else {
-
-                data.criadoEm =
-                    serverTimestamp();
-
-                data.atualizadoEm =
-                    serverTimestamp();
-
-                const productsRef =
-                    collection(
-                        db,
-                        "empresas",
-                        empresaId,
-                        "produtos"
-                    );
-
-                await addDoc(
-                    productsRef,
-                    data
-                );
-
-                showFormMessage(
-                    "Produto criado com sucesso!",
-                    "success"
-                );
-            }
-
-
-            await loadProducts();
-
-
-            setTimeout(() => {
-
-                closeProductModal();
-
-            }, 500);
+            await command(empresaId,"saveProduct",{...data,id:productId.value||null,expectedStock:originalStock},productOperationId);
+            closeProductModal();
+            productOperationId=newOperationId();
+            try {await loadProducts();}
+            catch {alert("Produto salvo. Atualize a página para conferir o cadastro.");}
 
 
         } catch (error) {
@@ -805,7 +751,7 @@ productsTableBody.addEventListener(
 
             try {
 
-                await updateDoc(doc(db,"empresas",empresaId,"produtos",id),{status:"inativo",atualizadoEm:serverTimestamp()});
+                await command(empresaId,"archiveProduct",{id});
 
                 await loadProducts();
 
