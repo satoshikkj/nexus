@@ -39,6 +39,7 @@
 
     <!-- CSS do Dashboard -->
     <link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="src/phase1.css">
 </head>
 
 <body>
@@ -87,7 +88,7 @@
                     </span>
 
                     <a
-                        href="#"
+                        href="dashboard.html"
                         class="nav-item active"
                         data-page="dashboard"
                     >
@@ -105,13 +106,14 @@
                     </span>
 
                     <a
-                        href="#"
+                        href="pedidos.html"
                         class="nav-item"
                         data-page="orders"
                     >
                         <span class="nav-icon">▣</span>
                         <span>Pedidos</span>
                     </a>
+<a href="pedidos.html?pos=1" class="nav-item"><span class="nav-icon">▣</span><span>PDV</span></a>
 
                     <a
     href="produtos.html"
@@ -120,10 +122,10 @@
     <span class="nav-icon">◇</span>
     <span>Produtos</span>
                     </a>
-        
+
 
                     <a
-                        href="#"
+                        href="clientes.html"
                         class="nav-item"
                         data-page="clients"
                     >
@@ -145,14 +147,10 @@
     <span>Financeiro</span>
                     </a>
 
-                    <a
-                        href="#"
-                        class="nav-item"
-                        data-page="reports"
-                    >
+                    <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                         <span class="nav-icon">▥</span>
                         <span>Relatórios</span>
-                    </a>
+                    <small>Em breve</small></span>
 
                 </div>
 
@@ -163,14 +161,10 @@
                         SISTEMA
                     </span>
 
-                    <a
-                        href="#"
-                        class="nav-item"
-                        data-page="settings"
-                    >
+                    <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                         <span class="nav-icon">⚙</span>
                         <span>Configurações</span>
-                    </a>
+                    <small>Em breve</small></span>
 
                 </div>
 
@@ -341,7 +335,7 @@
                         <div class="metric-header">
 
                             <span class="metric-title">
-                                RECEITA
+                                FATURAMENTO
                             </span>
 
                             <span class="metric-icon">
@@ -350,15 +344,11 @@
 
                         </div>
 
-                        <div class="metric-value">
-                            R$ 0,00
-                        </div>
+                        <div class="metric-value" id="revenueCount">—</div>
 
                         <div class="metric-footer">
 
-                            <span class="metric-neutral">
-                                — 0%
-                            </span>
+
 
                             <span>
                                 este mês
@@ -385,15 +375,11 @@
 
                         </div>
 
-                        <div class="metric-value">
-                            0
-                        </div>
+                        <div class="metric-value" id="ordersCount">—</div>
 
                         <div class="metric-footer">
 
-                            <span class="metric-neutral">
-                                — 0%
-                            </span>
+
 
                             <span>
                                 este mês
@@ -420,15 +406,11 @@
 
                         </div>
 
-                        <div class="metric-value">
-                            0
-                        </div>
+                        <div class="metric-value" id="clientsCount">—</div>
 
                         <div class="metric-footer">
 
-                            <span class="metric-neutral">
-                                — 0%
-                            </span>
+
 
                             <span>
                                 total
@@ -455,18 +437,14 @@
 
                         </div>
 
-                        <div class="metric-value" id="productsCount">
-    0
-</div>
+                        <div class="metric-value" id="productsCount">—</div>
 
                         <div class="metric-footer">
 
-                            <span class="metric-neutral">
-                                — 0%
-                            </span>
+
 
                             <span id="totalStock">
-    0 unidades em estoque
+    Carregando estoque…
                             </span>
 
                         </div>
@@ -503,60 +481,13 @@
 
                             </div>
 
-                            <button
-                                type="button"
-                                class="card-action"
-                            >
-                                Este mês ▾
-                            </button>
+                            <a class="card-action" href="financeiro.html">Financeiro →</a>
 
                         </div>
 
 
-                        <!-- Gráfico -->
-
-                        <div class="chart-area">
-
-                            <div class="chart-placeholder">
-
-                                <div class="chart-line"></div>
-
-                                <div class="chart-message">
-                                    Dados financeiros aparecerão aqui
-                                </div>
-
-                            </div>
-
-                        </div>
-
-
-                        <!-- Legenda -->
-
-                        <div class="chart-legend">
-
-                            <div class="legend-item">
-
-                                <span class="legend-dot revenue"></span>
-
-                                <span>
-                                    Receita
-                                </span>
-
-                            </div>
-
-                            <div class="legend-item">
-
-                                <span class="legend-dot expenses"></span>
-
-                                <span>
-                                    Despesas
-                                </span>
-
-                            </div>
-
-                        </div>
-
-                    </section>
+                        <div class="phase-summary" id="salesSummary" aria-live="polite">Carregando faturamento...</div>
+</section>
 
 
                     <!-- =================================
@@ -635,12 +566,7 @@
 
                         </div>
 
-                        <button
-                            type="button"
-                            class="card-action"
-                        >
-                            Ver todos →
-                        </button>
+                        <a class="card-action" href="pedidos.html">Ver todos →</a>
 
                     </div>
 

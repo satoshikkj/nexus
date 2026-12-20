@@ -1,3 +1,5 @@
+import {persistOrder, removeOrder} from "./src/orders.js";
+import {totalItems} from "./src/domain.mjs";
 // =========================================
 // NEXUS — PEDIDOS
 // =========================================
@@ -9,14 +11,9 @@ import {
 
 import {
     collection,
-    addDoc,
     getDocs,
     getDoc,
-    doc,
-    updateDoc,
-    deleteDoc,
-    runTransaction,
-    serverTimestamp
+    doc
 } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 import {
@@ -57,6 +54,9 @@ const orderForm = document.getElementById("orderForm");
 const orderId = document.getElementById("orderId");
 const orderClient = document.getElementById("orderClient");
 const orderProduct = document.getElementById("orderProduct");
+const productSearch = document.getElementById("orderProductSearch");
+productSearch.addEventListener("input",()=>populateProductSelect());
+productSearch.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(orderProduct.options.length===2){orderProduct.selectedIndex=1;addOrderItem();}}});
 const orderQuantity = document.getElementById("orderQuantity");
 const addOrderItemButton = document.getElementById("addOrderItemButton");
 
@@ -180,7 +180,7 @@ function getStatusLabel(status) {
 
 function getStatusClass(status) {
 
-    return `status-${status || "pendente"}`;
+    return `status-${["pendente","andamento","concluido","cancelado"].includes(status)?status:"pendente"}`;
 }
 
 
@@ -301,7 +301,8 @@ function populateProductSelect() {
         </option>
     `;
 
-    products.forEach(product => {
+    const term=productSearch.value.trim().toLowerCase();
+    products.filter(product => product.status !== "inativo" && (!term || [product.nome,product.sku,product.codigoBarras].some(v=>String(v||"").toLowerCase().includes(term)))).forEach(product => {
 
         const option =
             document.createElement("option");
@@ -323,20 +324,7 @@ function populateProductSelect() {
 // CALCULAR TOTAL
 // =========================================
 
-function calculateOrderTotal() {
-
-    return orderItems.reduce(
-        (total, item) => {
-
-            return total +
-                (Number(item.preco) *
-                 Number(item.quantidade));
-
-        },
-        0
-    );
-}
-
+function calculateOrderTotal() { return totalItems(orderItems); }
 
 // =========================================
 // RENDERIZAR ITENS
@@ -435,6 +423,7 @@ function renderOrderItems() {
 // =========================================
 
 function addOrderItem() {
+    if (savingOrder) return;
 
     const productId =
         orderProduct.value;
@@ -456,7 +445,7 @@ function addOrderItem() {
 
 
     if (
-        !Number.isInteger(quantity) ||
+        !Number.isSafeInteger(quantity) ||
         quantity < 1
     ) {
 
@@ -476,7 +465,7 @@ function addOrderItem() {
         );
 
 
-    if (!product) {
+    if (!product || product.status === "inativo") {
 
         orderMessage.textContent =
             "Produto não encontrado.";
@@ -488,8 +477,9 @@ function addOrderItem() {
     }
 
 
-    const stock =
-        Number(product.estoque) || 0;
+    const previous = orders.find(o => o.id === orderId.value);
+    const credit = previous?.status === "concluido" ? (previous.itens || []).filter(i=>i.produtoId===productId).reduce((sum,i)=>sum+Number(i.quantidade),0) : 0;
+    const stock = (Number(product.estoque) || 0) + credit;
 
 
     const existingItem =
@@ -518,6 +508,11 @@ function addOrderItem() {
     }
 
 
+    if (!existingItem && orderItems.length >= 100) {
+        orderMessage.textContent = "Limite de 100 produtos distintos por pedido.";
+        orderMessage.className = "form-message error";
+        return;
+    }
     if (existingItem) {
 
         existingItem.quantidade =
@@ -540,6 +535,8 @@ function addOrderItem() {
     }
 
 
+    productSearch.value = "";
+    populateProductSelect();
     orderProduct.value = "";
 
     orderQuantity.value = "1";
@@ -568,7 +565,7 @@ if (orderItemsList) {
                     ".remove-order-item"
                 );
 
-            if (!button) return;
+            if (!button || savingOrder) return;
 
             const index =
                 Number(button.dataset.index);
@@ -585,11 +582,19 @@ if (orderItemsList) {
 // MODAL
 // =========================================
 
-function openOrderModal(order = null) {
+function openOrderModal(order = null, isPos = false) {
+    if (savingOrder || !currentEmpresaId) return;
+    posMode = isPos;
 
     if (!orderModal) return;
 
     orderForm.reset();
+    populateProductSelect();
+    orderClient.required = !posMode;
+    posFields.hidden = !posMode;
+    orderStatus.disabled = posMode;
+    posPayment.required = posMode;
+    posConfirmed.required = posMode;
 
     orderMessage.textContent = "";
     orderMessage.className =
@@ -628,12 +633,12 @@ function openOrderModal(order = null) {
     } else {
 
         modalTitle.textContent =
-            "Novo pedido";
+            posMode ? "Venda de balcão — PDV" : "Novo pedido";
 
         orderId.value = "";
 
         orderStatus.value =
-            "pendente";
+            posMode ? "concluido" : "pendente";
     }
 
 
@@ -644,6 +649,7 @@ function openOrderModal(order = null) {
 
 
 function closeModal() {
+    if (savingOrder) return;
 
     if (!orderModal) return;
 
@@ -664,871 +670,53 @@ function closeModal() {
 // ATUALIZAR ESTOQUE DO PEDIDO
 // =========================================
 
-async function updateStockForOrderChange(orderIdValue, newStatus, newItems) {
-
-    await runTransaction(db, async (transaction) => {
-
-        const orderRef = doc(
-            db,
-            "empresas",
-            currentEmpresaId,
-            "pedidos",
-            orderIdValue
-        );
-
-        const oldOrderSnapshot =
-            await transaction.get(orderRef);
-
-        if (!oldOrderSnapshot.exists()) {
-            throw new Error("Pedido não encontrado.");
-        }
-
-        const oldOrder =
-            oldOrderSnapshot.data();
-
-        const oldStatus =
-            oldOrder.status || "pendente";
-
-        const oldItems =
-            Array.isArray(oldOrder.itens)
-                ? oldOrder.itens
-                : [];
-
-
-        // =====================================
-        // QUANTIDADES ANTIGAS
-        // =====================================
-
-        const oldQuantities = {};
-
-        oldItems.forEach(item => {
-
-            const productId =
-                item.produtoId;
-
-            const quantity =
-                Number(item.quantidade) || 0;
-
-            oldQuantities[productId] =
-                (oldQuantities[productId] || 0) +
-                quantity;
-        });
-
-
-        // =====================================
-        // QUANTIDADES NOVAS
-        // =====================================
-
-        const newQuantities = {};
-
-        newItems.forEach(item => {
-
-            const productId =
-                item.produtoId;
-
-            const quantity =
-                Number(item.quantidade) || 0;
-
-            newQuantities[productId] =
-                (newQuantities[productId] || 0) +
-                quantity;
-        });
-
-
-        const productIds = new Set([
-            ...Object.keys(oldQuantities),
-            ...Object.keys(newQuantities)
-        ]);
-
-
-        // =====================================
-        // PEDIDO NOVO
-        // =====================================
-
-        if (!orderIdValue) {
-            return;
-        }
-
-
-        // =====================================
-        // CALCULAR ALTERAÇÕES
-        // =====================================
-
-        const changes = [];
-
-
-        productIds.forEach(productId => {
-
-            const oldQuantity =
-                oldQuantities[productId] || 0;
-
-            const newQuantity =
-                newQuantities[productId] || 0;
-
-
-            let difference = 0;
-
-
-            // Pedido antigo não consumia estoque
-            // e novo pedido passou a consumir
-            if (
-                oldStatus !== "concluido" &&
-                newStatus === "concluido"
-            ) {
-
-                difference =
-                    newQuantity;
-
-            }
-
-
-            // Pedido antigo consumia estoque
-            // e deixou de ser concluído
-            else if (
-                oldStatus === "concluido" &&
-                newStatus !== "concluido"
-            ) {
-
-                difference =
-                    -oldQuantity;
-
-            }
-
-
-            // Continua concluído
-            // Ajustar apenas a diferença
-            else if (
-                oldStatus === "concluido" &&
-                newStatus === "concluido"
-            ) {
-
-                difference =
-                    newQuantity - oldQuantity;
-
-            }
-
-
-            if (difference !== 0) {
-
-                changes.push({
-                    productId,
-                    difference
-                });
-
-            }
-
-        });
-
-
-        if (changes.length === 0) {
-            return;
-        }
-
-
-        // =====================================
-        // LER PRODUTOS
-        // =====================================
-
-        const productSnapshots = new Map();
-
-
-        for (const change of changes) {
-
-            const productRef = doc(
-                db,
-                "empresas",
-                currentEmpresaId,
-                "produtos",
-                change.productId
-            );
-
-            const snapshot =
-                await transaction.get(productRef);
-
-            if (!snapshot.exists()) {
-
-                throw new Error(
-                    "Um dos produtos do pedido não foi encontrado."
-                );
-
-            }
-
-            productSnapshots.set(
-                change.productId,
-                {
-                    ref: productRef,
-                    data: snapshot.data()
-                }
-            );
-
-        }
-
-
-        // =====================================
-        // VALIDAR E ATUALIZAR ESTOQUE
-        // =====================================
-
-        for (const change of changes) {
-
-            const product =
-                productSnapshots.get(
-                    change.productId
-                );
-
-            const currentStock =
-                Number(product.data.estoque) || 0;
-
-            const newStock =
-                currentStock - change.difference;
-
-
-            if (newStock < 0) {
-
-                throw new Error(
-                    `Estoque insuficiente para "${product.data.nome || "produto"}". Disponível: ${currentStock}.`
-                );
-
-            }
-
-
-            transaction.update(
-                product.ref,
-                {
-                    estoque: newStock,
-                    atualizadoEm: serverTimestamp()
-                }
-            );
-
-        }
-
-    });
-}
-                    
-// =========================================
-// SALVAR PEDIDO
-// =========================================
+let savingOrder = false;
+let posMode = false;
+const posPayment = document.getElementById("posPayment");
+const posConfirmed = document.getElementById("posConfirmed");
+const posFields = document.getElementById("posFields");
+const posButton = document.getElementById("posButton");
+posButton.addEventListener("click", () => openOrderModal(null, true));
 
 async function saveOrder(event) {
-
     event.preventDefault();
-
-
-    if (!currentEmpresaId) {
-
-        alert(
-            "Empresa não identificada."
-        );
-
+    if (savingOrder || !currentEmpresaId) return;
+    const client = clients.find(item => item.id === orderClient.value);
+    if (!posMode && !client) {
+        orderMessage.textContent = "Selecione um cliente.";
+        orderMessage.className = "form-message error";
         return;
     }
-
-
-    const clienteId =
-        orderClient.value;
-
-
-    if (!clienteId) {
-
-        orderMessage.textContent =
-            "Selecione um cliente.";
-
-        orderMessage.className =
-            "form-message error";
-
+    if (!orderItems.length || (posMode && (!posPayment.value || !posConfirmed.checked))) {
+        orderMessage.textContent = "Adicione produtos e, no PDV, confirme o recebimento externo.";
+        orderMessage.className = "form-message error";
         return;
     }
-
-
-    if (orderItems.length === 0) {
-
-        orderMessage.textContent =
-            "Adicione pelo menos um produto.";
-
-        orderMessage.className =
-            "form-message error";
-
-        return;
-    }
-
-
-    const client =
-        clients.find(
-            item => item.id === clienteId
-        );
-
-
-    if (!client) {
-
-        orderMessage.textContent =
-            "Cliente não encontrado.";
-
-        orderMessage.className =
-            "form-message error";
-
-        return;
-    }
-
-
+    savingOrder = true;
+    saveOrderButton.disabled = true;
+    saveOrderButton.textContent = "Salvando...";
     try {
-
-        saveOrderButton.disabled =
-            true;
-
-        saveOrderButton.textContent =
-            "Salvando...";
-
-
         const data = {
-
-            clienteId: clienteId,
-
-            clienteNome:
-                client.nome || "Cliente",
-
-            itens: orderItems.map(item => ({
-                produtoId: item.produtoId,
-                nome: item.nome,
-                preco: Number(item.preco) || 0,
-                quantidade: Number(item.quantidade) || 0
-            })),
-
-            total:
-                calculateOrderTotal(),
-
-            status:
-                orderStatus.value,
-
-            observacoes:
-                orderNotes.value.trim(),
-
-            atualizadoEm:
-                serverTimestamp()
-
+            clienteId: client?.id || "", clienteNome: client?.nome || "Balcão",
+            itens: orderItems, status: posMode ? "concluido" : orderStatus.value,
+            observacoes: orderNotes.value.trim(),
+            ...(posMode ? {origem:"pos", pagamento:{metodo:posPayment.value,confirmacao:"manual"}} : {})
         };
-
-
-        // =====================================
-        // EDITAR PEDIDO
-        // =====================================
-
-        if (orderId.value) {
-
-            const orderRef =
-                doc(
-                    db,
-                    "empresas",
-                    currentEmpresaId,
-                    "pedidos",
-                    orderId.value
-                );
-
-
-            await runTransaction(
-                db,
-                async transaction => {
-
-                    const oldOrderSnapshot =
-                        await transaction.get(
-                            orderRef
-                        );
-
-
-                    if (
-                        !oldOrderSnapshot.exists()
-                    ) {
-
-                        throw new Error(
-                            "Pedido não encontrado."
-                        );
-
-                    }
-
-
-                    const oldOrder =
-                        oldOrderSnapshot.data();
-
-
-                    const oldStatus =
-                        oldOrder.status ||
-                        "pendente";
-
-
-                    const oldItems =
-                        Array.isArray(
-                            oldOrder.itens
-                        )
-                            ? oldOrder.itens
-                            : [];
-
-
-                    // =================================
-                    // QUANTIDADES ANTIGAS
-                    // =================================
-
-                    const oldQuantities = {};
-
-
-                    oldItems.forEach(item => {
-
-                        const productId =
-                            item.produtoId;
-
-
-                        const quantity =
-                            Number(
-                                item.quantidade
-                            ) || 0;
-
-
-                        oldQuantities[productId] =
-                            (
-                                oldQuantities[productId] ||
-                                0
-                            ) + quantity;
-
-                    });
-
-
-                    // =================================
-                    // QUANTIDADES NOVAS
-                    // =================================
-
-                    const newQuantities = {};
-
-
-                    data.itens.forEach(item => {
-
-                        const productId =
-                            item.produtoId;
-
-
-                        const quantity =
-                            Number(
-                                item.quantidade
-                            ) || 0;
-
-
-                        newQuantities[productId] =
-                            (
-                                newQuantities[productId] ||
-                                0
-                            ) + quantity;
-
-                    });
-
-
-                    // =================================
-                    // PRODUTOS ENVOLVIDOS
-                    // =================================
-
-                    const productIds =
-                        new Set([
-                            ...Object.keys(
-                                oldQuantities
-                            ),
-                            ...Object.keys(
-                                newQuantities
-                            )
-                        ]);
-
-
-                    const changes = [];
-
-
-                    productIds.forEach(
-                        productId => {
-
-                            const oldQuantity =
-                                oldQuantities[
-                                    productId
-                                ] || 0;
-
-
-                            const newQuantity =
-                                newQuantities[
-                                    productId
-                                ] || 0;
-
-
-                            let difference = 0;
-
-
-                            // NÃO CONCLUÍDO → CONCLUÍDO
-                            if (
-                                oldStatus !==
-                                    "concluido" &&
-                                data.status ===
-                                    "concluido"
-                            ) {
-
-                                difference =
-                                    newQuantity;
-
-                            }
-
-
-                            // CONCLUÍDO → NÃO CONCLUÍDO
-                            else if (
-                                oldStatus ===
-                                    "concluido" &&
-                                data.status !==
-                                    "concluido"
-                            ) {
-
-                                difference =
-                                    -oldQuantity;
-
-                            }
-
-
-                            // CONCLUÍDO → CONCLUÍDO
-                            else if (
-                                oldStatus ===
-                                    "concluido" &&
-                                data.status ===
-                                    "concluido"
-                            ) {
-
-                                difference =
-                                    newQuantity -
-                                    oldQuantity;
-
-                            }
-
-
-                            if (
-                                difference !== 0
-                            ) {
-
-                                changes.push({
-                                    productId,
-                                    difference
-                                });
-
-                            }
-
-                        }
-                    );
-
-
-                    // =================================
-                    // LER PRODUTOS
-                    // =================================
-
-                    const productSnapshots =
-                        new Map();
-
-
-                    for (
-                        const change
-                        of changes
-                    ) {
-
-                        const productRef =
-                            doc(
-                                db,
-                                "empresas",
-                                currentEmpresaId,
-                                "produtos",
-                                change.productId
-                            );
-
-
-                        const snapshot =
-                            await transaction.get(
-                                productRef
-                            );
-
-
-                        if (
-                            !snapshot.exists()
-                        ) {
-
-                            throw new Error(
-                                "Um dos produtos do pedido não foi encontrado."
-                            );
-
-                        }
-
-
-                        productSnapshots.set(
-                            change.productId,
-                            {
-                                ref: productRef,
-                                data:
-                                    snapshot.data()
-                            }
-                        );
-
-                    }
-
-
-                    // =================================
-                    // ATUALIZAR ESTOQUE
-                    // =================================
-
-                    for (
-                        const change
-                        of changes
-                    ) {
-
-                        const product =
-                            productSnapshots.get(
-                                change.productId
-                            );
-
-
-                        const currentStock =
-                            Number(
-                                product.data.estoque
-                            ) || 0;
-
-
-                        const newStock =
-                            currentStock -
-                            change.difference;
-
-
-                        if (
-                            newStock < 0
-                        ) {
-
-                            throw new Error(
-                                `Estoque insuficiente para "${product.data.nome || "produto"}". Disponível: ${currentStock}.`
-                            );
-
-                        }
-
-
-                        transaction.update(
-                            product.ref,
-                            {
-                                estoque:
-                                    newStock,
-
-                                atualizadoEm:
-                                    serverTimestamp()
-                            }
-                        );
-
-                    }
-
-
-                    // =================================
-                    // ATUALIZAR PEDIDO
-                    // =================================
-
-                    transaction.update(
-                        orderRef,
-                        data
-                    );
-
-                }
-            );
-
-
-            console.log(
-                "Pedido atualizado:",
-                orderId.value
-            );
-
-        }
-
-
-        // =====================================
-        // NOVO PEDIDO
-        // =====================================
-
-        else {
-
-            const newOrderRef =
-                doc(
-                    collection(
-                        db,
-                        "empresas",
-                        currentEmpresaId,
-                        "pedidos"
-                    )
-                );
-
-
-            await runTransaction(
-                db,
-                async transaction => {
-
-                    const productSnapshots =
-                        new Map();
-
-
-                    // =================================
-                    // LER PRODUTOS
-                    // =================================
-
-                    for (
-                        const item
-                        of data.itens
-                    ) {
-
-                        const productRef =
-                            doc(
-                                db,
-                                "empresas",
-                                currentEmpresaId,
-                                "produtos",
-                                item.produtoId
-                            );
-
-
-                        const snapshot =
-                            await transaction.get(
-                                productRef
-                            );
-
-
-                        if (
-                            !snapshot.exists()
-                        ) {
-
-                            throw new Error(
-                                `Produto "${item.nome}" não foi encontrado.`
-                            );
-
-                        }
-
-
-                        productSnapshots.set(
-                            item.produtoId,
-                            {
-                                ref: productRef,
-                                data:
-                                    snapshot.data()
-                            }
-                        );
-
-                    }
-
-
-                    // =================================
-                    // BAIXAR ESTOQUE
-                    // =================================
-
-                    if (
-                        data.status ===
-                        "concluido"
-                    ) {
-
-                        for (
-                            const item
-                            of data.itens
-                        ) {
-
-                            const product =
-                                productSnapshots.get(
-                                    item.produtoId
-                                );
-
-
-                            const stock =
-                                Number(
-                                    product.data.estoque
-                                ) || 0;
-
-
-                            const quantity =
-                                Number(
-                                    item.quantidade
-                                ) || 0;
-
-
-                            if (
-                                stock < quantity
-                            ) {
-
-                                throw new Error(
-                                    `Estoque insuficiente para "${item.nome}". Disponível: ${stock}.`
-                                );
-
-                            }
-
-
-                            transaction.update(
-                                product.ref,
-                                {
-                                    estoque:
-                                        stock -
-                                        quantity,
-
-                                    atualizadoEm:
-                                        serverTimestamp()
-                                }
-                            );
-
-                        }
-
-                    }
-
-
-                    // =================================
-                    // CRIAR PEDIDO
-                    // =================================
-
-                    transaction.set(
-                        newOrderRef,
-                        {
-                            ...data,
-
-                            criadoEm:
-                                serverTimestamp()
-                        }
-                    );
-
-                }
-            );
-
-
-            console.log(
-                "Pedido criado."
-            );
-
-        }
-
-
-        // =====================================
-        // SUCESSO
-        // =====================================
-
+        await persistOrder(currentEmpresaId, orderId.value, data);
+        savingOrder = false;
         closeModal();
-
-        await loadProducts();
-
-        await loadOrders();
-
-
+        try {await Promise.all([loadProducts(),loadOrders()]);}
+        catch (error) {alert("Pedido salvo, mas a atualização da tela falhou. Recarregue a página.");}
     } catch (error) {
-
-        console.error(
-            "Erro ao salvar pedido:",
-            error
-        );
-
-
-        orderMessage.textContent =
-            error.message ||
-            "Não foi possível salvar o pedido.";
-
-        orderMessage.className =
-            "form-message error";
-
+        console.error(error);
+        orderMessage.textContent = error.message || "Não foi possível salvar o pedido.";
+        orderMessage.className = "form-message error";
     } finally {
-
-        saveOrderButton.disabled =
-            false;
-
-        saveOrderButton.textContent =
-            "Salvar pedido";
-
+        savingOrder = false;
+        saveOrderButton.disabled = false;
+        saveOrderButton.textContent = "Salvar pedido";
     }
-                }
+}
 
 // =========================================
 // CARREGAR PEDIDOS
@@ -1633,7 +821,7 @@ function updateSummary() {
     const value =
         orders.reduce(
             (sum, order) =>
-                sum + (Number(order.total) || 0),
+                sum + (order.status === "cancelado" ? 0 : (Number(order.total) || 0)),
             0
         );
 
@@ -1843,7 +1031,7 @@ function renderOrders() {
                                 class="order-action"
                                 data-action="edit"
                                 data-id="${escapeHTML(order.id)}"
-                                title="Editar"
+                                title="${order.origem === "pos" ? "Cancelar venda" : "Editar"}"
                             >
                                 ✎
                             </button>
@@ -1884,6 +1072,15 @@ function editOrder(id) {
 
     if (!order) return;
 
+    if (order.origem === "pos") {
+        if (order.status !== "concluido") return alert("Venda já cancelada.");
+        if (!confirm("Cancelar esta venda e devolver os itens ao estoque? Faça também o estorno externo, se necessário.")) return;
+        persistOrder(currentEmpresaId, id, {
+            clienteId:order.clienteId || "", clienteNome:order.clienteNome || "Balcão",
+            itens:order.itens, status:"cancelado", observacoes:order.observacoes || ""
+        }).then(()=>Promise.all([loadProducts(),loadOrders()])).catch(e=>alert(e.message));
+        return;
+    }
     openOrderModal(order);
 }
 
@@ -1924,7 +1121,7 @@ async function deleteOrder(id) {
             );
 
 
-        await deleteDoc(orderRef);
+        await removeOrder(currentEmpresaId,id);
 
         await loadOrders();
 
@@ -1937,7 +1134,7 @@ async function deleteOrder(id) {
         );
 
         alert(
-            "Não foi possível excluir o pedido."
+            error.message || "Não foi possível excluir o pedido."
         );
     }
 }
@@ -2367,6 +1564,9 @@ async function loadUserData(user) {
         ]);
 
 
+        const mode = new URLSearchParams(location.search);
+        if (mode.has("pos")) openOrderModal(null,true);
+        else if (mode.has("novo")) openOrderModal();
         console.log(
             "NEXUS — Pedidos inicializado."
         );

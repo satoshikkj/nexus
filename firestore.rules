@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(empresaId) {
+      return signedIn() && get(/databases/$(database)/documents/empresas/$(empresaId)).data.proprietarioId == request.auth.uid;
+    }
+    function validProduct() {
+      let d = request.resource.data;
+      return d.nome is string && d.nome.size() > 0 && d.nome.size() <= 250
+        && d.preco is number && d.preco >= 0 && d.estoque is int && d.estoque >= 0
+        && d.status in ['ativo','inativo']
+        && (!('custo' in d) || d.custo == null || (d.custo is number && d.custo >= 0))
+        && (!('estoqueMinimo' in d) || (d.estoqueMinimo is int && d.estoqueMinimo >= 0));
+    }
+    function validOrder() {
+      let d = request.resource.data;
+      return d.clienteId is string && d.clienteNome is string
+        && d.status in ['pendente','andamento','concluido','cancelado']
+        && d.total is number && d.total >= 0 && d.itens is list && d.itens.size() > 0 && d.itens.size() <= 100
+        && (!('origem' in d) || (d.origem == 'pos' && d.pagamento.metodo in ['dinheiro','pix','cartao'] && d.pagamento.confirmacao == 'manual' && d.status in ['concluido','cancelado']));
+    }
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'owner'
+        && request.resource.data.empresaId is string
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.nome is string
+        && getAfter(/databases/$(database)/documents/empresas/$(request.resource.data.empresaId)).data.proprietarioId == uid;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome'])
+        && request.resource.data.nome is string;
+    }
+    match /empresas/{empresaId} {
+      allow create: if signedIn() && request.resource.data.proprietarioId == request.auth.uid
+        && request.resource.data.nome is string;
+      allow get: if signedIn() && resource.data.proprietarioId == request.auth.uid;
+      allow update: if isOwner(empresaId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome','atualizadoEm'])
+        && request.resource.data.nome is string;
+      match /produtos/{id} {
+        allow read: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId) && validProduct();
+        // Arquivar em vez de excluir: pedidos históricos dependem do produto.
+      }
+      match /clientes/{id} {
+        allow read, delete: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId) && request.resource.data.nome is string && request.resource.data.nome.size() > 0;
+      }
+      match /pedidos/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && validOrder();
+        allow update: if isOwner(empresaId) && validOrder()
+          && (!('origem' in resource.data) || (request.resource.data.origem == resource.data.origem
+              && request.resource.data.pagamento == resource.data.pagamento
+              && resource.data.status == 'concluido' && request.resource.data.status == 'cancelado'
+              && request.resource.data.itens == resource.data.itens && request.resource.data.total == resource.data.total));
+        allow delete: if isOwner(empresaId) && resource.data.status != 'concluido' && !('origem' in resource.data);
+      }
+      match /despesas/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.descricao is string
+          && request.resource.data.categoria is string && request.resource.data.data is string
+          && request.resource.data.valor is number && request.resource.data.valor > 0
+          && request.resource.data.cancelada == false;
+        allow update: if isOwner(empresaId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelada','atualizadoEm'])
+          && resource.data.cancelada == false && request.resource.data.cancelada == true;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

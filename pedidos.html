@@ -41,6 +41,7 @@
         rel="stylesheet"
         href="pedidos.css"
     >
+<link rel="stylesheet" href="src/phase1.css">
 </head>
 
 
@@ -110,6 +111,7 @@
                     <span class="nav-icon">▣</span>
                     <span>Pedidos</span>
                 </a>
+<a href="pedidos.html?pos=1" class="nav-item"><span class="nav-icon">▣</span><span>PDV</span></a>
 
 
                 <a href="financeiro.html" class="nav-item">
@@ -118,22 +120,16 @@
 </a>
 
 
-                <a
-                    href="#"
-                    class="nav-item"
-                >
+                <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                     <span class="nav-icon">◫</span>
                     <span>Relatórios</span>
-                </a>
+                <small>Em breve</small></span>
 
 
-                <a
-                    href="#"
-                    class="nav-item"
-                >
+                <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                     <span class="nav-icon">⚙</span>
                     <span>Configurações</span>
-                </a>
+                <small>Em breve</small></span>
 
             </nav>
 
@@ -260,6 +256,7 @@
                     </div>
 
 
+                    <div class="phase-order-buttons"><button type="button" class="primary-button" id="posButton">Venda de balcão</button>
                     <button
                         type="button"
                         class="primary-button"
@@ -267,7 +264,7 @@
                     >
                         <span>＋</span>
                         Novo pedido
-                    </button>
+                    </button></div>
 
                 </div>
 
@@ -604,6 +601,7 @@
 
 
                 <!-- PRODUTO -->
+                <div class="form-group"><label for="orderProductSearch">Buscar produto, SKU ou código de barras</label><input id="orderProductSearch" type="search" placeholder="Digite ou escaneie o código"></div>
 
                 <div class="form-group">
 
@@ -745,6 +743,11 @@
 
 
 
+                <div id="posFields" hidden>
+                    <div class="form-group"><label for="posPayment">Pagamento recebido fora do NEXUS</label>
+                    <select id="posPayment"><option value="">Selecione</option><option value="dinheiro">Dinheiro</option><option value="pix">PIX</option><option value="cartao">Cartão</option></select></div>
+                    <label><input type="checkbox" id="posConfirmed"> Confirmo que recebi o pagamento externamente. O NEXUS apenas registra a venda.</label>
+                </div>
                 <!-- OBSERVAÇÕES -->
 
                 <div class="form-group">

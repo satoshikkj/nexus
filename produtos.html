@@ -12,6 +12,7 @@
 
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="produtos.css">
+<link rel="stylesheet" href="src/phase1.css">
 </head>
 
 <body>
@@ -35,35 +36,24 @@
                         Dashboard
                     </a>
 
-                    <a href="#" class="nav-item">
-                        <span>▣</span>
-                        Pedidos
-                    </a>
+                    <a href="pedidos.html" class="nav-item"><span>▣</span> Pedidos</a>
+<a href="pedidos.html?pos=1" class="nav-item"><span>▣</span> PDV</a>
 
                     <a href="produtos.html" class="nav-item active">
                         <span>□</span>
                         Produtos
                     </a>
 
-                    <a href="#" class="nav-item">
-                        <span>♙</span>
-                        Clientes
-                    </a>
+                    <a href="clientes.html" class="nav-item"><span>♙</span> Clientes</a>
 
                     <a href="financeiro.html" class="nav-item">
     <span class="nav-icon">◈</span>
     <span>Financeiro</span>
 </a>
 
-                    <a href="#" class="nav-item">
-                        <span>▥</span>
-                        Relatórios
-                    </a>
+                    <span class="nav-item" aria-disabled="true"><span>▥</span> Relatórios <small>Em breve</small></span>
 
-                    <a href="#" class="nav-item">
-                        <span>⚙</span>
-                        Configurações
-                    </a>
+                    <span class="nav-item" aria-disabled="true"><span>⚙</span> Configurações <small>Em breve</small></span>
 
                 </nav>
 
@@ -327,7 +317,11 @@
                     </div>
 
 
-                    <div class="form-group full">
+                    <div class="form-group"><label for="productCost">Custo unitário (opcional)</label><input id="productCost" type="number" min="0" step="0.01"></div>
+<div class="form-group"><label for="productMin">Estoque mínimo</label><input id="productMin" type="number" min="0" step="1" value="0"></div>
+<div class="form-group"><label for="productSku">SKU</label><input id="productSku" maxlength="100"></div>
+<div class="form-group"><label for="productBarcode">Código de barras</label><input id="productBarcode" maxlength="100"></div>
+<div class="form-group full">
 
                         <label for="productCategory">
                             Categoria

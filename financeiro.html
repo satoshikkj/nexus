@@ -43,6 +43,7 @@
         rel="stylesheet"
         href="financeiro.css"
     >
+<link rel="stylesheet" href="src/phase1.css">
 </head>
 
 <body>
@@ -83,6 +84,7 @@
                         <span class="nav-icon">□</span>
                         <span>Pedidos</span>
                     </a>
+<a href="pedidos.html?pos=1" class="nav-item"><span class="nav-icon">▣</span><span>PDV</span></a>
 
                     <a
                         href="produtos.html"
@@ -108,21 +110,15 @@
                         <span>Financeiro</span>
                     </a>
 
-                    <a
-                        href="relatorios.html"
-                        class="nav-item"
-                    >
+                    <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                         <span class="nav-icon">▥</span>
                         <span>Relatórios</span>
-                    </a>
+                    <small>Em breve</small></span>
 
-                    <a
-                        href="configuracoes.html"
-                        class="nav-item"
-                    >
+                    <span class="nav-item" aria-disabled="true" title="Recurso planejado">
                         <span class="nav-icon">⚙</span>
                         <span>Configurações</span>
-                    </a>
+                    <small>Em breve</small></span>
 
                 </nav>
 
@@ -251,7 +247,7 @@
                         <div class="finance-card-top">
 
                             <span class="finance-label">
-                                Receita total
+                                Faturamento concluído
                             </span>
 
                             <span class="finance-icon">
@@ -625,9 +621,9 @@
                                 </strong>
 
                                 <p>
-                                    O NEXUS considera como receita apenas
+                                    O NEXUS estima faturamento pelos
                                     pedidos com status
-                                    <strong>Concluído</strong>.
+                                    <strong>Concluído</strong>. Não equivale a recebimentos, lucro ou caixa. Pedidos antigos usam a data de criação.
                                 </p>
 
                             </div>
@@ -638,7 +634,20 @@
 
                 </div>
 
-            </section>
+            <section class="finance-panel phase-expenses">
+<h3>Despesas registradas</h3><p>Registre despesas já incorridas. O resultado abaixo é apenas gerencial; não inclui custos de produtos, impostos ou valores a receber não lançados.</p>
+<div class="phase-summary"><div><span>Despesas no período</span><strong id="expenseTotal">—</strong></div><div><span>Faturamento menos despesas registradas</span><strong id="estimatedResult">—</strong></div></div>
+<form id="expenseForm" class="phase-form">
+<label>Descrição<input id="expenseDescription" required maxlength="180"></label>
+<label>Categoria<input id="expenseCategory" required maxlength="80"></label>
+<label>Valor (R$)<input id="expenseAmount" type="number" min="0.01" step="0.01" required></label>
+<label>Data<input id="expenseDate" type="date" required></label>
+<button type="submit" id="expenseSave">Registrar despesa</button>
+</form>
+<p id="expenseMessage" role="status">Carregando...</p>
+<div class="phase-table"><table><thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Ação</th></tr></thead><tbody id="expenseRows"></tbody></table></div>
+<button type="button" id="exportFinance">Exportar CSV do período</button>
+</section></section>
 
 
             <footer class="footer">

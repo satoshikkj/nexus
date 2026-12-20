@@ -1163,6 +1163,7 @@ async function loadUserData(user) {
         // =========================================
 
         await loadClients();
+        if(new URLSearchParams(location.search).has("novo"))openClientModal();
 
 
         console.log(
