@@ -42,7 +42,7 @@ Atualização proposta em branch de desenvolvimento; não implantada.
 - python3 tests/check_html.py — sete páginas, IDs únicos, links locais e menus válidos.
 - node --input-type=module --check — todos os módulos JS e MJS da aplicação.
 - git diff --check — sem erros de whitespace.
-- Arquivos de teste do emulador entregues, NÃO executados (dependências/Firebase CLI não disponíveis). Nenhum teste de autenticação ou transação real; nenhum teste visual em navegador; nenhuma afirmação de prontidão comercial.
+- Arquivos de teste do emulador entregues, NÃO executados (dependências/Firebase CLI não disponíveis). Nenhum teste de autenticação ou transação real; teste de navegador preparado e tentado, mas bloqueado por ausência do binário Chromium; nenhuma afirmação de prontidão comercial.
 
 ## Próximas prioridades
 - Homologação em Firebase Emulator e backend transacional autorizado; validação robusta de papéis, logs, deduplicação de operação e pagamentos (não armazenar dados de cartão).

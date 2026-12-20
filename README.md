@@ -21,6 +21,10 @@ python3 tests/check_html.py
 for f in *.js src/*.js src/*.mjs; do node --input-type=module --check < "$f" || exit 1; done
 ```
 
+### Teste da demonstração no navegador
+
+Em um ambiente com Playwright e Chromium instalados (`npm install --no-save playwright`, `npx playwright install chromium`), execute `node tests/browser-smoke.cjs`. O teste não acessa o Firebase.
+
 ### Testes de regras (somente homologação)
 Instale Node.js, Java e dependências localmente: `npm install --no-save firebase @firebase/rules-unit-testing firebase-tools`. Execute `npx firebase emulators:exec --only firestore --project demo-nexus-audit "node --test tests/firestore.emulator.test.mjs"`. Não use o projeto de produção. O app web por padrão continua apontando para o projeto original; para testes manuais é necessário configurar um projeto separado ou conectar ambos os emuladores antes das primeiras operações.
 

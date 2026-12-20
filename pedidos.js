@@ -508,6 +508,11 @@ function addOrderItem() {
     }
 
 
+    if (!existingItem && orderItems.length >= 100) {
+        orderMessage.textContent = "Limite de 100 produtos distintos por pedido.";
+        orderMessage.className = "form-message error";
+        return;
+    }
     if (existingItem) {
 
         existingItem.quantidade =
