@@ -1,11 +1,12 @@
+import {USE_EMULATORS} from "./src/config.mjs";
 // Firebase Core
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 
 // Firebase Authentication
-import { getAuth } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+import { getAuth, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 
 // Cloud Firestore
-import { getFirestore } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+import { getFirestore, connectFirestoreEmulator } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 
 // Configuração do Firebase
 const firebaseConfig = {
@@ -18,7 +19,8 @@ const firebaseConfig = {
 };
 
 // Inicializa o Firebase
-const app = initializeApp(firebaseConfig);
+if (USE_EMULATORS && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) throw new Error('Emuladores só podem ser utilizados localmente.');
+const app = initializeApp(USE_EMULATORS ? {projectId:"demo-nexus-audit",apiKey:"demo-key",authDomain:"demo-nexus-audit.firebaseapp.com"} : firebaseConfig);
 
 // Inicializa Authentication
 const auth = getAuth(app);
@@ -27,4 +29,8 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 // Exporta para o restante do NEXUS
+if (USE_EMULATORS) {
+  connectAuthEmulator(auth,"http://127.0.0.1:9099",{disableWarnings:true});
+  connectFirestoreEmulator(db,"127.0.0.1",8080);
+}
 export { app, auth, db };

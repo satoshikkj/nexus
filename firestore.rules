@@ -18,7 +18,7 @@ service cloud.firestore {
       return d.clienteId is string && d.clienteNome is string
         && d.status in ['pendente','andamento','concluido','cancelado']
         && d.total is number && d.total >= 0 && d.itens is list && d.itens.size() > 0 && d.itens.size() <= 100
-        && (!('origem' in d) || (d.origem == 'pos' && d.pagamento.metodo in ['dinheiro','pix','cartao'] && d.pagamento.confirmacao == 'manual' && d.status in ['concluido','cancelado']));
+        && (!('origem' in d) || (d.origem == 'pos' && d.pagamento.formas is list && d.pagamento.formas.size() > 0 && d.pagamento.formas.size() <= 3 && d.pagamento.confirmacao == 'manual' && d.status in ['concluido','cancelado']));
     }
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
@@ -55,7 +55,45 @@ service cloud.firestore {
               && request.resource.data.pagamento == resource.data.pagamento
               && resource.data.status == 'concluido' && request.resource.data.status == 'cancelado'
               && request.resource.data.itens == resource.data.itens && request.resource.data.total == resource.data.total));
-        allow delete: if isOwner(empresaId) && resource.data.status != 'concluido' && !('origem' in resource.data);
+        // O cancelamento preserva o histórico; exclusão física não permitida.
+      }
+      match /operacoes/{id} {
+        allow get: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.fingerprint is string && request.resource.data.fingerprint.size() == 64;
+      }
+      match /movimentosEstoque/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.antes is int && request.resource.data.depois is int
+          && request.resource.data.antes >= 0 && request.resource.data.depois >= 0
+          && request.resource.data.quantidade == request.resource.data.depois - request.resource.data.antes;
+      }
+      match /movimentosCaixa/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.valorCentavos is int;
+      }
+      match /caixas/{id} {
+        allow read: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId) && id == 'atual'
+          && request.resource.data.status in ['aberto','fechado']
+          && request.resource.data.saldoEsperadoCentavos is int && request.resource.data.saldoEsperadoCentavos >= 0;
+      }
+      match /sessoesCaixa/{id} {
+        allow read: if isOwner(empresaId);
+        allow create, update: if isOwner(empresaId)
+          && request.resource.data.status in ['aberto','fechado']
+          && request.resource.data.saldoEsperadoCentavos is int && request.resource.data.saldoEsperadoCentavos >= 0;
+      }
+      match /contas/{id} {
+        allow read: if isOwner(empresaId);
+        allow create: if isOwner(empresaId) && request.resource.data.tipo in ['pagar','receber']
+          && request.resource.data.status == 'aberta' && request.resource.data.valorCentavos is int
+          && request.resource.data.valorCentavos > 0;
+        allow update: if isOwner(empresaId) && resource.data.status == 'aberta'
+          && request.resource.data.status in ['liquidada','cancelada']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','liquidadaEm','dataLiquidacao','confirmacao','canceladaEm','motivoCancelamento','atualizadoEm']);
       }
       match /despesas/{id} {
         allow read: if isOwner(empresaId);

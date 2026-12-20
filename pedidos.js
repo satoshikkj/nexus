@@ -1,4 +1,6 @@
-import {persistOrder, removeOrder} from "./src/orders.js";
+import {command,newOperationId} from "./src/operations.js";
+import {money} from "./src/domain.mjs";
+import {persistOrder, cancelOrder} from "./src/orders.js";
 import {totalItems} from "./src/domain.mjs";
 // =========================================
 // NEXUS — PEDIDOS
@@ -331,6 +333,7 @@ function calculateOrderTotal() { return totalItems(orderItems); }
 // =========================================
 
 function renderOrderItems() {
+    if(typeof updateChangeHint==="function")updateChangeHint();
 
     if (!orderItemsList) return;
 
@@ -508,8 +511,8 @@ function addOrderItem() {
     }
 
 
-    if (!existingItem && orderItems.length >= 100) {
-        orderMessage.textContent = "Limite de 100 produtos distintos por pedido.";
+    if (!existingItem && orderItems.length >= 80) {
+        orderMessage.textContent = "Limite de 80 produtos distintos por pedido.";
         orderMessage.className = "form-message error";
         return;
     }
@@ -585,6 +588,7 @@ if (orderItemsList) {
 function openOrderModal(order = null, isPos = false) {
     if (savingOrder || !currentEmpresaId) return;
     posMode = isPos;
+    orderOperationId=newOperationId();
 
     if (!orderModal) return;
 
@@ -595,6 +599,8 @@ function openOrderModal(order = null, isPos = false) {
     orderStatus.disabled = posMode;
     posPayment.required = posMode;
     posConfirmed.required = posMode;
+    splitFields.hidden=true;
+    updateChangeHint();
 
     orderMessage.textContent = "";
     orderMessage.className =
@@ -643,6 +649,7 @@ function openOrderModal(order = null, isPos = false) {
 
 
     renderOrderItems();
+    updateChangeHint();
 
     orderModal.classList.add("active");
 }
@@ -672,9 +679,28 @@ function closeModal() {
 
 let savingOrder = false;
 let posMode = false;
+let orderOperationId;
 const posPayment = document.getElementById("posPayment");
 const posConfirmed = document.getElementById("posConfirmed");
 const posFields = document.getElementById("posFields");
+const splitFields = document.getElementById("splitPayments");
+const cashTendered=document.getElementById("cashTendered");
+const changeHint=document.getElementById("changeHint");
+const paymentInputs=["payCash","payPix","payCard"].map(id=>document.getElementById(id));
+function paymentRows(){
+ const total=calculateOrderTotal();
+ if(posPayment.value!=="dividido")return [{metodo:posPayment.value,valor:total}];
+ return paymentInputs.map((el,i)=>({metodo:["dinheiro","pix","cartao"][i],valor:Number(el.value)})).filter(p=>p.valor>0);
+}
+function updateChangeHint(){
+ if(!posMode){changeHint.textContent="";return;}
+ const cash=paymentRows().find(p=>p.metodo==="dinheiro")?.valor||0;
+ const given=cashTendered.value===""?cash:Number(cashTendered.value);
+ changeHint.textContent=given>=cash?"Troco estimado: "+money(given-cash):"Dinheiro entregue insuficiente.";
+}
+posPayment.addEventListener("change",()=>{splitFields.hidden=posPayment.value!=="dividido";updateChangeHint();});
+for(const el of [cashTendered,...paymentInputs])el.addEventListener("input",updateChangeHint);
+
 const posButton = document.getElementById("posButton");
 posButton.addEventListener("click", () => openOrderModal(null, true));
 
@@ -700,9 +726,9 @@ async function saveOrder(event) {
             clienteId: client?.id || "", clienteNome: client?.nome || "Balcão",
             itens: orderItems, status: posMode ? "concluido" : orderStatus.value,
             observacoes: orderNotes.value.trim(),
-            ...(posMode ? {origem:"pos", pagamento:{metodo:posPayment.value,confirmacao:"manual"}} : {})
+            ...(posMode ? {origem:"pos", pagamentos:paymentRows(), confirmacao:posConfirmed.checked,dinheiroEntregue:cashTendered.value===""?null:Number(cashTendered.value)} : {})
         };
-        await persistOrder(currentEmpresaId, orderId.value, data);
+        await persistOrder(currentEmpresaId, orderId.value, data,orderOperationId);
         savingOrder = false;
         closeModal();
         try {await Promise.all([loadProducts(),loadOrders()]);}
@@ -1031,7 +1057,7 @@ function renderOrders() {
                                 class="order-action"
                                 data-action="edit"
                                 data-id="${escapeHTML(order.id)}"
-                                title="${order.origem === "pos" ? "Cancelar venda" : "Editar"}"
+                                title="Editar pedido aberto" ${["concluido","cancelado"].includes(order.status)?"disabled":""}
                             >
                                 ✎
                             </button>
@@ -1042,10 +1068,12 @@ function renderOrders() {
                                 class="order-action"
                                 data-action="delete"
                                 data-id="${escapeHTML(order.id)}"
-                                title="Excluir"
+                                title="Cancelar pedido" ${order.status==="cancelado"?"disabled":""}
                             >
                                 ×
                             </button>
+                            ${order.status==="concluido"||order.status==="cancelado"?'<a class="order-action" href="comprovante.html?id='+encodeURIComponent(order.id)+'" title="Ver comprovante não fiscal">▤</a>':""}
+                            ${order.status==="concluido"&&order.registroVersao!==2&&order.origem!=="pos"?'<button type="button" class="order-action" data-action="reconcile" data-id="'+escapeHTML(order.id)+'" title="Conciliar baixa histórica">✓</button>':""}
 
                         </div>
 
@@ -1063,83 +1091,33 @@ function renderOrders() {
 // =========================================
 
 function editOrder(id) {
-
-    const order =
-        orders.find(
-            item => item.id === id
-        );
-
-
-    if (!order) return;
-
-    if (order.origem === "pos") {
-        if (order.status !== "concluido") return alert("Venda já cancelada.");
-        if (!confirm("Cancelar esta venda e devolver os itens ao estoque? Faça também o estorno externo, se necessário.")) return;
-        persistOrder(currentEmpresaId, id, {
-            clienteId:order.clienteId || "", clienteNome:order.clienteNome || "Balcão",
-            itens:order.itens, status:"cancelado", observacoes:order.observacoes || ""
-        }).then(()=>Promise.all([loadProducts(),loadOrders()])).catch(e=>alert(e.message));
-        return;
-    }
+    const order=orders.find(o=>o.id===id);
+    if(!order)return;
+    if(["concluido","cancelado"].includes(order.status))return alert("Pedido encerrado. Use Cancelar quando aplicável.");
     openOrderModal(order);
 }
-
-
-// =========================================
-// EXCLUIR
-// =========================================
-
-async function deleteOrder(id) {
-
-    const order =
-        orders.find(
-            item => item.id === id
-        );
-
-
-    if (!order) return;
-
-
-    const confirmed =
-        confirm(
-            `Deseja excluir o pedido de "${order.clienteNome}"?`
-        );
-
-
-    if (!confirmed) return;
-
-
-    try {
-
-        const orderRef =
-            doc(
-                db,
-                "empresas",
-                currentEmpresaId,
-                "pedidos",
-                id
-            );
-
-
-        await removeOrder(currentEmpresaId,id);
-
-        await loadOrders();
-
-
-    } catch (error) {
-
-        console.error(
-            "Erro ao excluir pedido:",
-            error
-        );
-
-        alert(
-            error.message || "Não foi possível excluir o pedido."
-        );
-    }
+async function reconcileOrder(id){
+ const motivo=prompt("Após conferir estoque e registros físicos, descreva a evidência de que a baixa deste pedido já está contabilizada.");
+ if(!motivo?.trim())return;
+ if(!confirm("Confirmo que a saída física já está refletida no estoque. Não será efetuada nenhuma baixa nem devolução nesta conciliação."))return;
+ try{await command(currentEmpresaId,"reconcileLegacyOrder",{id,motivo:motivo.trim(),confirmado:true});await loadOrders();}
+ catch(e){alert(e.message||"Não foi possível conciliar.");}
 }
-
-
+const cancellationIds=new Map();
+async function deleteOrder(id) {
+    const order=orders.find(o=>o.id===id);
+    if(!order||order.status==="cancelado")return;
+    const motivo=prompt("Informe o motivo do cancelamento:");
+    if(!motivo?.trim())return;
+    const estorno=order.origem==="pos" ? confirm("Confirma que realizou o estorno externo? O NEXUS não processa devoluções bancárias.") : false;
+    if(order.origem==="pos"&&!estorno)return;
+    try{
+      const op=cancellationIds.get(id)||newOperationId();cancellationIds.set(id,op);
+      await cancelOrder(currentEmpresaId,id,motivo.trim(),estorno,op);
+      cancellationIds.delete(id);
+      await Promise.all([loadProducts(),loadOrders()]);
+    }catch(e){alert(e.message||"Não foi possível cancelar. Confira o histórico.");}
+}
 // =========================================
 // AÇÕES DA TABELA
 // =========================================
@@ -1161,6 +1139,7 @@ if (ordersTableBody) {
 
             const id =
                 button.dataset.id;
+            if(button.dataset.action==="reconcile"){reconcileOrder(id);return;}
 
 
             if (
